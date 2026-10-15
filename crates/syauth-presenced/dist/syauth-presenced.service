@@ -1,4 +1,4 @@
-# syauth-presenced — long-running desktop user-service.
+# syauth-presenced — root-owned system verifier.
 #
 # SPEC anchor: specs/unlock-proximity/SPEC.md §3 Approach (per-user
 # user-systemd service), §4 Architecture, and §3 Decisions row
@@ -6,17 +6,15 @@
 # Roadmap row: specs/unlock-proximity/ROADMAP.md Step S-001.
 # Journey: specs/journeys/JOURNEY-S-001-scaffold-syauth-presenced.md.
 #
-# Install path: ~/.config/systemd/user/syauth-presenced.service
-# Enable: systemctl --user daemon-reload && systemctl --user enable --now syauth-presenced
-# Logs:   journalctl --user -t syauth-presenced -f
+# Install path: /etc/systemd/system/syauth-presenced.service
+# Enable: systemctl daemon-reload && systemctl enable --now syauth-presenced
+# Logs:   journalctl -u syauth-presenced
 
 [Unit]
 Description=syauth phone-as-key presence daemon
 Documentation=https://github.com/sy/syauth specs/unlock-proximity/SPEC.md
-# Daemon binds ${XDG_RUNTIME_DIR}/syauth/auth.sock (S-002+) and
-# locks ${XDG_RUNTIME_DIR}/syauth/presenced.pid (S-001), so the
-# XDG_RUNTIME_DIR must exist before the unit starts.
-ConditionPathIsDirectory=%t
+After=bluetooth.service
+Wants=bluetooth.service
 
 [Service]
 Type=simple
@@ -24,6 +22,12 @@ Type=simple
 # `syauth install-presenced` (S-009) is run. Until S-009 lands an
 # installer, operators can override via systemctl edit.
 ExecStart=/usr/local/libexec/syauth-presenced
+User=root
+Group=root
+RuntimeDirectory=syauth
+RuntimeDirectoryMode=0700
+StateDirectory=syauth
+StateDirectoryMode=0700
 # Clean shutdown: SIGTERM is the default; the daemon's signal handler
 # drops the pidfile lock + unlinks the pidfile + exits within ~1s.
 KillSignal=SIGTERM
@@ -44,8 +48,14 @@ NoNewPrivileges=yes
 # An operator who wants the audit log under their $XDG_DATA_HOME can
 # override --bonds-file / --keys-dir / the audit path via a drop-in.
 ProtectSystem=strict
-ProtectHome=read-only
+ProtectHome=yes
 ReadWritePaths=/var/lib/syauth /var/log/syauth
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

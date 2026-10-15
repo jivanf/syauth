@@ -324,9 +324,9 @@ fn tc11_install_pam_bundles_presenced_by_default() {
     let unit_path = presenced_dir.path().join("syauth-presenced.service");
     assert!(unit_path.exists(), "bundled install must write the unit file");
     let stdout = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
-    assert!(stdout.contains("would-run: systemctl --user daemon-reload"), "{stdout}");
+    assert!(stdout.contains("would-run: systemctl daemon-reload"), "{stdout}");
     assert!(
-        stdout.contains("would-run: systemctl --user enable --now syauth-presenced.service"),
+        stdout.contains("would-run: systemctl enable --now syauth-presenced.service"),
         "{stdout}"
     );
 }

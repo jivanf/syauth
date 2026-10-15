@@ -118,10 +118,9 @@ const SUMMARY_WARN: &str = "warn";
 /// Summary token: a load-bearing probe failed (`daemon=down`).
 const SUMMARY_FAIL: &str = "fail";
 
-/// `systemctl --user is-active` argv. Pulled into a constant so the
+/// `systemctl is-active` argv. Pulled into constants so the
 /// integration test reads identical to the production wiring.
 const SYSTEMCTL_BIN: &str = "systemctl";
-const SYSTEMCTL_USER_FLAG: &str = "--user";
 const SYSTEMCTL_IS_ACTIVE: &str = "is-active";
 const SYSTEMCTL_UNIT_NAME: &str = "syauth-presenced.service";
 
@@ -133,9 +132,7 @@ const SYSTEMCTL_UNIT_NAME: &str = "syauth-presenced.service";
 #[derive(Debug, Parser, Clone)]
 pub struct DoctorOpts {
     /// Override the resolved Unix-socket path. If unset, defaults to
-    /// `${XDG_RUNTIME_DIR}/syauth/auth.sock` (or
-    /// `/run/user/<uid>/syauth/auth.sock` when the env is missing,
-    /// per SPEC §8 SSH-session caveat).
+    /// `/run/syauth/auth.sock`.
     #[arg(long)]
     pub socket: Option<PathBuf>,
 
@@ -386,8 +383,8 @@ fn nix_geteuid() -> u32 {
 
 /// Compose the default socket path: `<xdg>/syauth/auth.sock`. Matches
 /// SPEC §3 + `syauth_presenced::DEFAULT_SOCKET_BASENAME`.
-fn default_socket_path(xdg_runtime_dir: &Path) -> PathBuf {
-    xdg_runtime_dir.join("syauth").join("auth.sock")
+fn default_socket_path(_xdg_runtime_dir: &Path) -> PathBuf {
+    PathBuf::from("/run/syauth/auth.sock")
 }
 
 // =============================================================================
@@ -567,15 +564,15 @@ fn probe_bluez_adapter() -> String {
 }
 
 // =============================================================================
-// Probe: systemctl --user is-active. Best-effort.
+// Probe: systemctl is-active. Best-effort.
 // =============================================================================
 
-/// Shell out to `systemctl --user is-active syauth-presenced.service`,
+/// Shell out to `systemctl is-active syauth-presenced.service`,
 /// suppress stderr, and parse the trimmed stdout. Any failure
 /// (binary missing, runtime error) folds into `"unknown"`.
 fn probe_systemctl() -> String {
     let out = Command::new(SYSTEMCTL_BIN)
-        .args([SYSTEMCTL_USER_FLAG, SYSTEMCTL_IS_ACTIVE, SYSTEMCTL_UNIT_NAME])
+        .args([SYSTEMCTL_IS_ACTIVE, SYSTEMCTL_UNIT_NAME])
         .stderr(std::process::Stdio::null())
         .output();
     match out {
@@ -772,9 +769,9 @@ mod tests {
     }
 
     #[test]
-    fn default_socket_path_appends_syauth_auth_sock() {
+    fn default_socket_path_uses_root_system_runtime() {
         let got = default_socket_path(Path::new("/tmp/runtime"));
-        assert_eq!(got, PathBuf::from("/tmp/runtime/syauth/auth.sock"));
+        assert_eq!(got, PathBuf::from("/run/syauth/auth.sock"));
     }
 
     #[test]

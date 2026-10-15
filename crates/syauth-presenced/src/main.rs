@@ -1,4 +1,4 @@
-//! `syauth-presenced` — long-running desktop user-service that owns
+//! `syauth-presenced` — root-owned system service that owns
 //! the BlueZ adapter for the unlock channel.
 //!
 //! Roadmap: `specs/unlock-proximity/ROADMAP.md` Step S-001.
@@ -8,7 +8,7 @@
 //!
 //! S-001 only ships the process skeleton: CLI parsing, syslog-tagged
 //! tracing, single-instance pidfile lock at
-//! `${XDG_RUNTIME_DIR}/syauth/presenced.pid`, an empty tokio loop, and
+//! `/run/syauth/presenced.pid`, an empty tokio loop, and
 //! a SIGINT/SIGTERM clean-shutdown path. Later S-NNN rows layer the
 //! Unix-socket RPC, BLE peripheral, rotation, multi-peer, challenge
 //! flow, etc. on top of the same `runtime::run` entrypoint.
@@ -31,10 +31,7 @@ use tracing_subscriber::EnvFilter;
 /// `specs/unlock-proximity/SPEC.md` §3 Approach.
 const SYSLOG_TAG: &str = "syauth-presenced";
 
-/// Environment variable holding the per-user runtime directory.
-/// Falls back to `/run/user/$UID` if unset, per the SPEC §8 Risks
-/// row on "XDG_RUNTIME_DIR not set, e.g. from a serial console".
-const XDG_RUNTIME_DIR_ENV: &str = "XDG_RUNTIME_DIR";
+const SYSTEM_RUNTIME_DIR: &str = "/run";
 
 /// Default log level when `--log-level` is not specified.
 const DEFAULT_LOG_LEVEL: &str = "info";
@@ -43,14 +40,14 @@ const DEFAULT_LOG_LEVEL: &str = "info";
 #[command(
     name = "syauth-presenced",
     version,
-    about = "Long-running desktop user-service for the syauth unlock channel",
+    about = "Root-owned system verifier for the syauth unlock channel",
     long_about = "Loads bonded peers, owns the BlueZ adapter for the unlock channel, \
                   and serves PAM challenge transactions over a Unix socket. \
                   See specs/unlock-proximity/SPEC.md for the design contract."
 )]
 struct Cli {
     /// Unix socket path the daemon will bind for PAM challenge RPC.
-    /// Default: `${XDG_RUNTIME_DIR}/syauth/auth.sock`.
+    /// Default: `/run/syauth/auth.sock`.
     #[arg(long, value_name = "PATH")]
     socket: Option<PathBuf>,
     /// TOML bonds file path. Default: `/var/lib/syauth/bonds.toml`.
@@ -68,7 +65,7 @@ struct Cli {
     #[arg(long, value_name = "FILTER", default_value = DEFAULT_LOG_LEVEL)]
     log_level: String,
     /// Pidfile path override (test-only). Defaults to
-    /// `${XDG_RUNTIME_DIR}/syauth/presenced.pid`.
+    /// `/run/syauth/presenced.pid`.
     #[arg(long, value_name = "PATH", hide = true)]
     pidfile: Option<PathBuf>,
     /// Peripheral backend (test-only). `real` (default) opens the
@@ -175,7 +172,7 @@ impl io::Write for TaggedWriter {
 }
 
 fn build_config(cli: &Cli) -> Result<Config> {
-    let runtime_dir = resolve_runtime_dir()?;
+    let runtime_dir = PathBuf::from(SYSTEM_RUNTIME_DIR);
     let socket_default = runtime_dir.join(RUNTIME_SUBDIR).join(DEFAULT_SOCKET_BASENAME);
     let pidfile_default = runtime_dir.join(RUNTIME_SUBDIR).join(PIDFILE_BASENAME);
     let peripheral_mode = match cli.peripheral.as_str() {
@@ -218,26 +215,16 @@ fn build_config(cli: &Cli) -> Result<Config> {
         keys_dir: cli.keys_dir.clone(),
         audit_log_path: cli.audit_log.clone(),
         pidfile: cli.pidfile.clone().unwrap_or(pidfile_default),
-        // Production default: enforce the daemon's own UID. Tests
-        // construct `Config` directly with a deliberately-unreachable
-        // value to exercise the `SO_PEERCRED` ACL.
-        expected_uid: None,
+        // Production accepts only root-owned PAM clients. The hidden fake
+        // backend is a hermetic integration-test seam and runs as the test
+        // process UID.
+        expected_uid: Some(if peripheral_mode == PeripheralMode::Fake {
+            nix::unistd::geteuid().as_raw()
+        } else {
+            0
+        }),
         peripheral_mode,
         inject_responses,
         test_fixed_nonce,
     })
-}
-
-fn resolve_runtime_dir() -> Result<PathBuf> {
-    if let Ok(dir) = std::env::var(XDG_RUNTIME_DIR_ENV)
-        && !dir.is_empty()
-    {
-        return Ok(PathBuf::from(dir));
-    }
-    // SPEC §8 Risks: "Fall back to `/run/user/$UID/syauth/auth.sock`
-    // if XDG_RUNTIME_DIR is unset". `nix::unistd::geteuid` is a safe
-    // wrapper around `geteuid(2)` — workspace lints deny `unsafe`
-    // code so we route through nix even for a one-call lookup.
-    let uid = nix::unistd::geteuid().as_raw();
-    Ok(PathBuf::from(format!("/run/user/{uid}")))
 }

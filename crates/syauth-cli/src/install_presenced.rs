@@ -42,15 +42,7 @@ pub const SYSTEMD_USER_UNIT_BUNDLED: &str = include_str!("../../syauth-presenced
 /// binary when `--from` is not supplied.
 pub const DAEMON_BIN_NAME: &str = "syauth-presenced";
 
-/// Subdirectory under `XDG_CONFIG_HOME` (or `~/.config`) where systemd user
-/// units live.
-pub const SYSTEMD_USER_UNIT_SUBDIR: &str = "systemd/user";
-
-/// Env var that, per the XDG base-dir spec, names the user-config root.
-pub const XDG_CONFIG_HOME_ENV: &str = "XDG_CONFIG_HOME";
-
-/// Fallback subdirectory under `$HOME` when `XDG_CONFIG_HOME` is unset.
-pub const XDG_CONFIG_HOME_FALLBACK_SUBDIR: &str = ".config";
+pub const SYSTEMD_SYSTEM_UNIT_DIR: &str = "/etc/systemd/system";
 
 /// Stdout banner prefix for the dry-run `systemctl` lines. Tests assert on
 /// this verbatim.
@@ -149,19 +141,7 @@ fn resolve_unit_dir(unit_dir_override: Option<&Path>) -> Result<PathBuf, Install
     if let Some(p) = unit_dir_override {
         return Ok(p.to_path_buf());
     }
-    if let Ok(xdg) = env::var(XDG_CONFIG_HOME_ENV)
-        && !xdg.is_empty()
-    {
-        return Ok(PathBuf::from(xdg).join(SYSTEMD_USER_UNIT_SUBDIR));
-    }
-    if let Ok(home) = env::var("HOME")
-        && !home.is_empty()
-    {
-        return Ok(PathBuf::from(home)
-            .join(XDG_CONFIG_HOME_FALLBACK_SUBDIR)
-            .join(SYSTEMD_USER_UNIT_SUBDIR));
-    }
-    Err(InstallPresencedError::UnitDirUnresolvable)
+    Ok(PathBuf::from(SYSTEMD_SYSTEM_UNIT_DIR))
 }
 
 /// Resolve the source binary path. Honors `--from` first, then probes the
@@ -233,7 +213,6 @@ fn rewrite_exec_start(body: &str, binary_path: &Path) -> String {
 /// path.
 fn run_systemctl(args: &[&str]) -> Result<(), InstallPresencedError> {
     let mut cmd = Command::new("systemctl");
-    cmd.arg("--user");
     for a in args {
         cmd.arg(a);
     }
@@ -263,7 +242,7 @@ pub fn install_presenced<W: Write>(opts: &InstallPresencedOpts, stdout: &mut W) 
     // /usr/local/libexec path (where we are about to copy the binary). In
     // dry-run / `--from` mode it must reference the actual source path so
     // operators inspecting the unit can correlate it with what they passed.
-    let binary_path: PathBuf = if opts.dry_run || opts.from.is_some() {
+    let binary_path: PathBuf = if opts.dry_run {
         source_binary.clone()
     } else {
         PathBuf::from(DEFAULT_DAEMON_BIN_PATH)
@@ -272,11 +251,11 @@ pub fn install_presenced<W: Write>(opts: &InstallPresencedOpts, stdout: &mut W) 
     atomic_write_text(&unit_path, &unit_body)?;
 
     if opts.dry_run {
-        writeln!(stdout, "{WOULD_RUN_PREFIX}systemctl --user daemon-reload").map_err(|source| InstallPresencedError::Io {
+        writeln!(stdout, "{WOULD_RUN_PREFIX}systemctl daemon-reload").map_err(|source| InstallPresencedError::Io {
             path: PathBuf::from("<stdout>"),
             source,
         })?;
-        writeln!(stdout, "{WOULD_RUN_PREFIX}systemctl --user enable --now {SYSTEMD_USER_UNIT_NAME}").map_err(|source| {
+        writeln!(stdout, "{WOULD_RUN_PREFIX}systemctl enable --now {SYSTEMD_USER_UNIT_NAME}").map_err(|source| {
             InstallPresencedError::Io {
                 path: PathBuf::from("<stdout>"),
                 source,
@@ -353,12 +332,15 @@ mod tests {
         }
         let stdout = String::from_utf8(buf).expect("utf8 stdout");
         assert!(
-            stdout.contains("would-run: systemctl --user daemon-reload"),
+            stdout.contains("would-run: systemctl daemon-reload"),
             "daemon-reload would-run line: {stdout:?}"
         );
         assert!(
-            stdout.contains("would-run: systemctl --user enable --now syauth-presenced.service"),
+            stdout.contains("would-run: systemctl enable --now syauth-presenced.service"),
             "enable would-run line: {stdout:?}"
         );
+        let body = fs::read_to_string(dir.path().join(SYSTEMD_USER_UNIT_NAME)).expect("read system unit");
+        assert!(body.contains("RuntimeDirectory=syauth"));
+        assert!(body.contains("WantedBy=multi-user.target"));
     }
 }

@@ -8,9 +8,8 @@
 //!   `bonds.toml` to pick the `peer_id` that goes on the wire (the daemon
 //!   owns the bond_key + pubkey).
 //! - [`Config::socket_path`] — the Unix-socket path PAM connects to.
-//!   Default `${XDG_RUNTIME_DIR}/syauth/auth.sock`; falls back to
-//!   `/run/user/$UID/syauth/auth.sock` when `XDG_RUNTIME_DIR` is unset
-//!   (SPEC §8 Risks row). Overridable via the libpam `socket=<path>`
+//!   Defaults to the root-owned system socket `/run/syauth/auth.sock`.
+//!   Overridable via the libpam `socket=<path>`
 //!   argument so test harnesses can point at a mock daemon
 //!   (SPEC §3 scope item #12).
 //!
@@ -40,23 +39,8 @@ pub const DEFAULT_AUTH_TIMEOUT: Duration = Duration::from_millis(8_000);
 /// `authenticate` call.
 pub const LAST_LOG_FILENAME: &str = "last.log";
 
-/// Environment variable holding the per-user runtime directory. SPEC §8
-/// Risks row: "Fall back to `/run/user/$UID/syauth/auth.sock` if
-/// XDG_RUNTIME_DIR is unset".
-pub const XDG_RUNTIME_DIR_ENV: &str = "XDG_RUNTIME_DIR";
-
-/// Per-user runtime-directory prefix used when [`XDG_RUNTIME_DIR_ENV`]
-/// is unset. The fallback path is
-/// `<DEFAULT_RUNTIME_FALLBACK_PREFIX><uid>/syauth/auth.sock`.
-pub const DEFAULT_RUNTIME_FALLBACK_PREFIX: &str = "/run/user/";
-
-/// Subdirectory under the runtime dir that holds the daemon's socket.
-/// Matches `syauth_presenced::RUNTIME_SUBDIR`.
-pub const RUNTIME_SUBDIR: &str = "syauth";
-
-/// Basename of the daemon's Unix socket. Matches
-/// `syauth_presenced::DEFAULT_SOCKET_BASENAME`.
-pub const DEFAULT_SOCKET_BASENAME: &str = "auth.sock";
+/// Root-owned system verifier socket.
+pub const DEFAULT_SOCKET_PATH: &str = "/run/syauth/auth.sock";
 
 /// Prefix the PAM module recognises in its `argv` for the
 /// `socket=<path>` argument (SPEC §3 scope item #12). Anchored as a
@@ -73,7 +57,7 @@ pub struct Config {
     /// Directory holding `bonds.toml` and `last.log`.
     pub bond_dir: PathBuf,
     /// Path to the daemon's Unix-domain socket. Defaults to
-    /// `${XDG_RUNTIME_DIR}/syauth/auth.sock`; overridden by the libpam
+    /// `/run/syauth/auth.sock`; overridden by the libpam
     /// `socket=<path>` argument (SPEC §3 scope item #12).
     pub socket_path: PathBuf,
     /// Daemon round-trip budget. Caps the time PAM spends waiting for
@@ -113,26 +97,13 @@ impl Config {
     /// Resolve the daemon's Unix-socket path. Precedence:
     ///
     /// 1. `override_path` (the libpam `socket=<path>` argument).
-    /// 2. `${XDG_RUNTIME_DIR}/syauth/auth.sock`.
-    /// 3. `/run/user/<euid>/syauth/auth.sock` (SPEC §8 Risks fallback).
+    /// 2. `/run/syauth/auth.sock`.
     #[must_use]
     pub fn resolve_socket_path(override_path: Option<PathBuf>) -> PathBuf {
         if let Some(p) = override_path {
             return p;
         }
-        if let Ok(dir) = std::env::var(XDG_RUNTIME_DIR_ENV)
-            && !dir.is_empty()
-        {
-            return PathBuf::from(dir).join(RUNTIME_SUBDIR).join(DEFAULT_SOCKET_BASENAME);
-        }
-        // `geteuid(2)` cannot fail and `nix::unistd::geteuid` is a
-        // safe wrapper. Avoiding `libc::geteuid` keeps the workspace
-        // lint `unsafe_code = "deny"` happy (the PAM crate opts in at
-        // the crate level but we still prefer typed wrappers).
-        let uid = nix::unistd::geteuid().as_raw();
-        PathBuf::from(format!("{DEFAULT_RUNTIME_FALLBACK_PREFIX}{uid}"))
-            .join(RUNTIME_SUBDIR)
-            .join(DEFAULT_SOCKET_BASENAME)
+        PathBuf::from(DEFAULT_SOCKET_PATH)
     }
 
     /// Build a `Config` suitable for tests: tempdir bond dir, default
@@ -141,7 +112,7 @@ impl Config {
     pub fn for_tests(bond_dir: &Path) -> Self {
         Self {
             bond_dir: bond_dir.to_path_buf(),
-            socket_path: bond_dir.join(DEFAULT_SOCKET_BASENAME),
+            socket_path: bond_dir.join("auth.sock"),
             auth_timeout: DEFAULT_AUTH_TIMEOUT,
         }
     }
@@ -202,13 +173,7 @@ mod tests {
     fn from_pam_argv_ignores_unknown_arguments() {
         let argv = ["nullok", "use_first_pass"];
         let cfg = Config::from_pam_argv(&argv);
-        // The default resolves either to XDG_RUNTIME_DIR or the
-        // /run/user/<uid> fallback; both end in `syauth/auth.sock`.
-        let resolved = cfg.socket_path.to_string_lossy();
-        assert!(
-            resolved.ends_with("syauth/auth.sock"),
-            "default socket path should end in syauth/auth.sock; got {resolved}"
-        );
+        assert_eq!(cfg.socket_path, PathBuf::from("/run/syauth/auth.sock"));
     }
 
     /// Sanity: default timeout matches the SPEC §4.3 budget.
@@ -229,7 +194,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let cfg = Config::for_tests(tmp.path());
         assert_eq!(cfg.bond_dir, tmp.path());
-        assert_eq!(cfg.socket_path, tmp.path().join(DEFAULT_SOCKET_BASENAME));
+        assert_eq!(cfg.socket_path, tmp.path().join("auth.sock"));
         assert_eq!(cfg.last_log_path(), tmp.path().join(LAST_LOG_FILENAME));
     }
 

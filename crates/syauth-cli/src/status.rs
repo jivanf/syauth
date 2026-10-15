@@ -505,14 +505,9 @@ pub fn build_cli_report(opts: &StatusOpts) -> CliStatusReport {
 }
 
 /// Compose the default daemon socket path:
-/// `${XDG_RUNTIME_DIR}/syauth/auth.sock`, with the
-/// `/run/user/<uid>/` fallback when env is unset.
+/// Root-owned verifier socket `/run/syauth/auth.sock`.
 fn default_socket_path() -> PathBuf {
-    let base = match std::env::var_os("XDG_RUNTIME_DIR") {
-        Some(v) if !v.is_empty() => PathBuf::from(v),
-        _ => PathBuf::from(format!("/run/user/{}", nix::unistd::geteuid().as_raw())),
-    };
-    base.join(DEFAULT_SOCKET_BASENAME)
+    PathBuf::from("/run/syauth").join(DEFAULT_SOCKET_BASENAME)
 }
 
 /// Probe the daemon by connecting to `socket` and exchanging one

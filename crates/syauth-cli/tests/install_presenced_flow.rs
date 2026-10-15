@@ -21,8 +21,8 @@ const UNIT_FILE_NAME: &str = "syauth-presenced.service";
 const FAKE_BINARY_NAME: &str = "fake-daemon-binary";
 
 /// Stdout banner the installer emits in dry-run for each `systemctl` call.
-const WOULD_RUN_DAEMON_RELOAD: &str = "would-run: systemctl --user daemon-reload";
-const WOULD_RUN_ENABLE_NOW: &str = "would-run: systemctl --user enable --now syauth-presenced.service";
+const WOULD_RUN_DAEMON_RELOAD: &str = "would-run: systemctl daemon-reload";
+const WOULD_RUN_ENABLE_NOW: &str = "would-run: systemctl enable --now syauth-presenced.service";
 
 fn syauth() -> Command {
     Command::cargo_bin("syauth").expect("locate built syauth binary")

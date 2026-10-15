@@ -7,7 +7,7 @@ Inspect the unlock chain: daemon liveness, bonds file, keys file modes, BlueZ ad
 Usage: syauth doctor [OPTIONS]
 
 Options:
-      --socket <SOCKET>          Override the resolved Unix-socket path. If unset, defaults to `${XDG_RUNTIME_DIR}/syauth/auth.sock` (or `/run/user/<uid>/syauth/auth.sock` when the env is missing, per SPEC §8 SSH-session caveat)
+      --socket <SOCKET>          Override the resolved Unix-socket path. If unset, defaults to `/run/syauth/auth.sock`
       --bonds-file <BONDS_FILE>  Bonds file path. Defaults to SPEC's `/var/lib/syauth/bonds.toml` [default: /var/lib/syauth/bonds.toml]
       --keys-dir <KEYS_DIR>      Keys directory. Defaults to SPEC's `/var/lib/syauth/keys` [default: /var/lib/syauth/keys]
       --audit-log <AUDIT_LOG>    Audit log file. Defaults to SPEC's `/var/lib/syauth/last.log` [default: /var/lib/syauth/last.log]
