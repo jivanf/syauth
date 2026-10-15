@@ -716,10 +716,12 @@ pub async fn run_pair_with_io(
 ///
 /// Returns [`PairError`] for every typed failure of the pair flow.
 pub async fn run_pair(opts: &PairOpts, backend: &dyn PairBackend) -> Result<PairingPhase, PairError> {
-    let stdin = io::stdin();
-    let mut reader = stdin.lock();
-    let stdout = io::stdout();
-    let mut writer = stdout.lock();
+    // Do not hold the process-wide stdin/stdout locks across the BLE awaits.
+    // BlueZ invokes the numeric-comparison agent on another runtime worker;
+    // its confirmation handler must be able to print the passkey (and, in
+    // interactive mode, read y/N) while this future is waiting for the phone.
+    let mut reader = io::BufReader::new(io::stdin());
+    let mut writer = io::stdout();
     run_pair_with_io(opts, backend, &mut reader, &mut writer).await
 }
 

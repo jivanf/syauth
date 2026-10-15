@@ -175,25 +175,16 @@ impl BluerPairBackend {
             request_confirmation: Some(Box::new(move |RequestConfirmation { passkey, .. }: RequestConfirmation| {
                 let confirm = Arc::clone(&confirm);
                 Box::pin(async move {
-                    // The operator-supplied handler is synchronous and
-                    // may block (the stdio prompt reads `y/N` from
-                    // stdin; even the `--yes` auto-accept handler
-                    // calls `io::stdout().lock()`). Running it on the
-                    // same tokio worker that polls this future
-                    // starves bluer's agent dispatcher mid-call, so
-                    // BlueZ never sees our `RequestConfirmation`
-                    // reply and the phone-side SMP times out at 30s
-                    // with `HCI_ERR_AUTH_FAILURE`. Hop the handler
-                    // onto a blocking pool via `spawn_blocking` so
-                    // the poller stays free.
-                    let accepted = tokio::task::spawn_blocking(move || {
-                        let guard = confirm.lock().ok()?;
-                        guard.as_ref().map(|h| h(passkey))
-                    })
-                    .await
-                    .ok()
-                    .flatten()
-                    .unwrap_or(false);
+                    // BlueZ waits synchronously for this D-Bus reply. The
+                    // CLI runtime is multi-threaded, so a short handler (and
+                    // even the operator prompt) can run here without moving
+                    // the reply onto a second scheduler whose wake-up is not
+                    // tied to bluer's Crossroads dispatcher.
+                    let accepted = confirm
+                        .lock()
+                        .ok()
+                        .and_then(|guard| guard.as_ref().map(|h| h(passkey)))
+                        .unwrap_or(false);
                     if accepted { Ok(()) } else { Err(ReqError::Rejected) }
                 })
             })),
@@ -303,8 +294,14 @@ impl PairBackend for BluerPairBackend {
         // `PairCandidate` returned is a synthetic stand-in for "phone
         // is now connected to our GATT server"; the real pubkey
         // exchange happens in `initiate_lesc_with_peer`.
+        // Keep the Agent1 dispatcher on its own D-Bus connection. BlueZ can
+        // issue RequestConfirmation while a GATT method call is outstanding;
+        // sharing one bluer Crossroads connection for both interfaces leaves
+        // the confirmation queued behind the GATT call and the controller
+        // eventually reports an SMP response timeout.
+        let agent_session = bluer::Session::new().await.map_err(map_bluer)?;
+        let _agent_handle = agent_session.register_agent(self.build_agent()).await.map_err(map_bluer)?;
         let session = bluer::Session::new().await.map_err(map_bluer)?;
-        let _agent_handle = session.register_agent(self.build_agent()).await.map_err(map_bluer)?;
         let adapter = session.adapter(&self.adapter_id).map_err(|err| match err.kind {
             bluer::ErrorKind::NotFound => PairError::AdapterMissing {
                 name: self.adapter_id.clone(),
