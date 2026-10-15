@@ -104,7 +104,10 @@ pub const RELOAD_CHANNEL_CAPACITY: usize = 16;
 /// ≤ 1.2 s per SPEC §4.3". The PAM caller falls through to FIDO
 /// when this deadline elapses without a response on the
 /// per-peer response characteristic.
-pub const DEFAULT_AUTH_TIMEOUT: StdDuration = StdDuration::from_millis(8000);
+/// Time allowed for the user to notice the phone prompt and complete strong
+/// biometric authentication. Sixty seconds keeps the interaction practical
+/// without leaving a challenge valid indefinitely.
+pub const DEFAULT_AUTH_TIMEOUT: StdDuration = StdDuration::from_secs(60);
 
 /// Width in bytes of the per-challenge nonce. The value matches
 /// `syauth_core::NONCE_LEN` (SPEC §3 scope item #6); the constant
@@ -1128,25 +1131,16 @@ fn parse_signature(bytes: &[u8]) -> Option<Signature> {
 }
 
 /// Build the union of `session_uuid_for(bond_key, minute)` across
-/// every peer in `snapshot`, plus the always-present pair-mode UUID
-/// derived from the zero bond key. The pair UUID keeps the daemon
-/// discoverable to a phone trying to add a new bond even when no
-/// existing peer is bonded; for an already-bonded host it sits
-/// alongside the per-peer rotating UUIDs.
+/// every peer in `snapshot`. Pair-mode advertising is deliberately owned by
+/// the explicit `syauth pair` command: adding its second 128-bit UUID here
+/// exceeds a legacy controller's 31-byte advertisement payload and prevents
+/// the bonded-peer UUID from being advertised at all.
 fn build_uuid_union(snapshot: &[(String, [u8; BOND_KEY_BYTES])], minute: i64) -> HashSet<Uuid> {
-    let mut set: HashSet<Uuid> = snapshot
+    snapshot
         .iter()
         .map(|(_id, key)| Uuid::from_bytes(session_uuid_for(key, minute)))
-        .collect();
-    let pair_uuid = Uuid::from_bytes(session_uuid_for(&PAIR_MODE_ZERO_BOND_KEY, minute));
-    set.insert(pair_uuid);
-    set
+        .collect()
 }
-
-/// Zero bond key used to derive the pair-mode advertise UUID. The
-/// phone's CDM pair-mode scan filter derives the same UUID from
-/// the same zero key + minute; matching is the rendezvous.
-const PAIR_MODE_ZERO_BOND_KEY: [u8; BOND_KEY_BYTES] = [0u8; BOND_KEY_BYTES];
 
 /// Look up the bond_key for `peer_id` inside a captured snapshot.
 /// Returns a reference to a zero-array when the peer is missing

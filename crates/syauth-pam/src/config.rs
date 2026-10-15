@@ -29,11 +29,11 @@ use std::{
 pub const DEFAULT_BOND_DIR: &str = "/var/lib/syauth";
 
 /// Default budget for the daemon round-trip. Matches the daemon's
-/// own `DEFAULT_AUTH_TIMEOUT` (8000 ms) so the daemon's tokio
+/// own `DEFAULT_AUTH_TIMEOUT` (60 seconds) so the daemon's tokio
 /// `time::timeout` trips first; the PAM-side budget is a
-/// belt-and-suspenders fallback. 8000 ms accommodates real
-/// BiometricPrompt reaction time on the phone (~4-5s typical).
-pub const DEFAULT_AUTH_TIMEOUT: Duration = Duration::from_millis(8_000);
+/// belt-and-suspenders fallback. Sixty seconds accommodates noticing the
+/// phone prompt and completing a real BiometricPrompt.
+pub const DEFAULT_AUTH_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Name of the file appended to under [`Config::bond_dir`] on every
 /// `authenticate` call.
@@ -179,7 +179,7 @@ mod tests {
     /// Sanity: default timeout matches the SPEC §4.3 budget.
     #[test]
     fn default_auth_timeout_matches_spec_offline_budget() {
-        assert_eq!(DEFAULT_AUTH_TIMEOUT, Duration::from_millis(8_000));
+        assert_eq!(DEFAULT_AUTH_TIMEOUT, Duration::from_secs(60));
     }
 
     /// Sanity: default bond dir matches SPEC §4.4.

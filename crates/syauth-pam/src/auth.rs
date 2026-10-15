@@ -59,12 +59,11 @@ pub const DAEMON_CONNECT_TIMEOUT: Duration = Duration::from_millis(50);
 pub const DAEMON_WRITE_TIMEOUT: Duration = Duration::from_millis(50);
 
 /// Read-budget for the daemon's typed `Response::Challenge`. Matches
-/// the daemon's `DEFAULT_AUTH_TIMEOUT` (8000 ms) so the daemon's own
+/// the daemon's `DEFAULT_AUTH_TIMEOUT` (60 seconds) so the daemon's own
 /// `tokio::time::timeout` trips first; the PAM-side budget is a
 /// belt-and-suspenders fallback for the case where the daemon does
-/// not respect its own deadline. 8000 ms accommodates real
-/// BiometricPrompt reaction time on the phone (~4-5s typical).
-pub const DAEMON_RESPONSE_BUDGET: Duration = Duration::from_millis(8_000);
+/// not respect its own deadline.
+pub const DAEMON_RESPONSE_BUDGET: Duration = Duration::from_secs(60);
 
 /// Wall-clock slack added to [`DAEMON_CONNECT_TIMEOUT`] when the
 /// daemon-down test measures "≤ 50 ms". Process scheduling under
@@ -892,7 +891,7 @@ mod tests {
     fn daemon_constants_match_spec() {
         assert_eq!(DAEMON_CONNECT_TIMEOUT, Duration::from_millis(50));
         assert_eq!(DAEMON_WRITE_TIMEOUT, Duration::from_millis(50));
-        assert_eq!(DAEMON_RESPONSE_BUDGET, Duration::from_millis(8_000));
+        assert_eq!(DAEMON_RESPONSE_BUDGET, Duration::from_secs(60));
     }
 
     /// Reason-token round-trip: every constant we re-export from
