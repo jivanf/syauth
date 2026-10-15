@@ -17,16 +17,19 @@ use std::{
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use rand::RngCore;
 use syauth_cli::{
     doctor::{DoctorOpts, run_doctor},
     install_pam::{self, InstallOpts, InstallOutcome},
     install_presenced::{self, InstallPresencedOpts, InstallPresencedOutcome},
     list::run_list,
-    pair::ListOpts,
+    pair::{ListOpts, PairOpts, run_pair},
+    pair_backend::{BluerPairBackend, make_auto_accept_confirm_handler, make_stdio_confirm_handler, make_waybar_confirm_handler},
     revoke::{RevokeOpts, run_revoke},
     status::{StatusOpts, run_status},
     uninstall_pam::{self, UninstallOpts, UninstallOutcome},
 };
+use syauth_core::SigningKey;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -42,6 +45,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Cmd {
+    /// Pair a phone over Bluetooth LE Secure Connections.
+    Pair(PairOpts),
     /// Print the bonds file as TSV: id\tname\tstatus\tcreated_at.
     List(ListOpts),
     /// Mark a bond as revoked (idempotent). The bond record itself is
@@ -96,6 +101,7 @@ fn main() -> ExitCode {
 
 async fn dispatch(cli: Cli) -> Result<()> {
     match cli.cmd {
+        Cmd::Pair(opts) => run_pair_cli(&opts).await,
         Cmd::List(opts) => run_list_cli(&opts),
         Cmd::Revoke(opts) => run_revoke_cli(&opts),
         Cmd::Status(opts) => run_status_cli(&opts).await,
@@ -104,6 +110,25 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Cmd::InstallPresenced(opts) => run_install_presenced(&opts),
         Cmd::Doctor(opts) => run_doctor_cli(&opts),
     }
+}
+
+async fn run_pair_cli(opts: &PairOpts) -> Result<()> {
+    let mut seed = [0_u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut seed);
+    let signing_key = SigningKey::from_bytes(&seed);
+    seed.fill(0);
+
+    let backend = BluerPairBackend::new(&opts.adapter, &signing_key);
+    let confirm_handler = if opts.waybar {
+        make_waybar_confirm_handler()
+    } else if opts.yes {
+        make_auto_accept_confirm_handler()
+    } else {
+        make_stdio_confirm_handler()
+    };
+    backend.install_confirm_handler(confirm_handler);
+    run_pair(opts, &backend).await?;
+    Ok(())
 }
 
 fn run_doctor_cli(opts: &DoctorOpts) -> Result<()> {

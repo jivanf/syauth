@@ -104,6 +104,13 @@ fn help_snapshot() {
 }
 
 #[test]
+fn pair_help_is_available() {
+    let help = help_stdout(&["pair", "--help"]);
+    assert!(help.contains("--adapter"), "pair help must expose adapter selection: {help:?}");
+    assert!(help.contains("--bond-dir"), "pair help must expose bond storage: {help:?}");
+}
+
+#[test]
 fn list_help_snapshot() {
     insta::assert_snapshot!("list_help_snapshot", help_stdout(&["list", "--help"]));
 }
