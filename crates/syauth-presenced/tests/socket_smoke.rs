@@ -173,20 +173,11 @@ async fn challenge_request_returns_stub() {
 }
 
 #[tokio::test]
-async fn accepts_non_matching_peer_credential_with_warning() {
-    // SO_PEERCRED is now advisory: the filesystem ACL on the socket
-    // (0600 inside the per-user XDG_RUNTIME_DIR) is the primary
-    // defense, and sudo's PAM namespace surfaces the peer as
-    // `nobody` (uid=65534) — a hard mismatch reject locked out the
-    // production unlock path. The daemon now logs a warn on
-    // mismatch but still processes the request.
-    //
-    // This test asserts the relaxed contract:
-    //   - well-formed connection from a non-matching UID succeeds
-    //   - the daemon emits a `Response::Challenge` (the stub
-    //     "not-implemented" reason path, identical to the matching-
-    //     UID smoke above)
-    //   - the accept loop remains live for a second connection
+async fn rejects_non_matching_peer_credential() {
+    // A filesystem ACL is not a substitute for checking the identity
+    // reported by the kernel. A process with an unexpected UID must
+    // never reach the request dispatcher, even when it can open the
+    // socket through a namespace or ACL mistake.
     let other_uid = current_uid().wrapping_add(1);
     let mut daemon = Daemon::spawn(Some(other_uid)).await;
 
@@ -194,23 +185,22 @@ async fn accepts_non_matching_peer_credential_with_warning() {
     send_challenge(&mut stream).await.expect("send_challenge");
     let response = timeout(ROUND_TRIP_BUDGET, read_frame::<_, Response>(&mut stream))
         .await
-        .expect("response within budget")
-        .expect("frame decodes");
-    match response {
-        Response::Challenge { ok, .. } => {
-            assert!(!ok, "stub response from mismatched-uid path must still have ok=false");
-        }
-        other => panic!("expected Response::Challenge, got {other:?}"),
-    }
+        .expect("connection rejected within budget");
+    assert!(
+        response.is_err(),
+        "mismatched UID must be closed without a response; got {response:?}"
+    );
 
-    // Accept loop survived; a second connection is still served.
+    // The rejection is connection-local; the accept loop remains live.
     let mut second = UnixStream::connect(&daemon.socket).await.expect("second connect succeeds");
     send_challenge(&mut second).await.expect("second send_challenge");
     let second_response = timeout(ROUND_TRIP_BUDGET, read_frame::<_, Response>(&mut second))
         .await
-        .expect("second response within budget")
-        .expect("second frame decodes");
-    assert!(matches!(second_response, Response::Challenge { .. }));
+        .expect("second rejection within budget");
+    assert!(
+        second_response.is_err(),
+        "accept loop must remain live and reject the next mismatched peer too"
+    );
 
     daemon.shutdown().await;
 }

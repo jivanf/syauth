@@ -58,12 +58,6 @@ pub const STUB_CHALLENGE_REASON: &str = "not-implemented";
 /// modules run as root in sudo's auth phase.
 const UID_ROOT: u32 = 0;
 
-/// `nobody` UID surfaced by the kernel when sudo's namespace cannot
-/// map the peer back to a real UID. Accepted because the socket's
-/// filesystem-mode-0600-within-XDG_RUNTIME_DIR ACL is the primary
-/// defense.
-const UID_NOBODY: u32 = 65534;
-
 /// Typed errors surfaced from `serve()`. The binary's `main` wraps
 /// these into `anyhow::Error` so the exit-path log line is consistent
 /// with the rest of the daemon's failure surface.
@@ -287,21 +281,20 @@ async fn handle_connection(
 ) -> Result<(), HandlerError> {
     let creds = getsockopt(&stream, PeerCredentials).map_err(HandlerError::PeerCredentials)?;
     let peer_uid = creds.uid();
-    // SPEC §7 T-Local-Privilege-Escalation: the filesystem ACL on the socket
-    // (mode 0600 inside the per-user XDG_RUNTIME_DIR which is itself mode 0700)
-    // is the primary defense — only the daemon's UID can reach the inode. The
-    // SO_PEERCRED secondary check is over-strict in production because PAM
-    // modules run as root in sudo's auth phase, and sudo's namespace surfaces
-    // the peer as `nobody` (65534) on the daemon side. Accept root (0), the
-    // daemon's UID, and `nobody` (the sudo-namespace case); log everything
-    // else as a warning but still allow.
-    if peer_uid != expected_uid && peer_uid != UID_ROOT && peer_uid != UID_NOBODY {
+    // Root is allowed to reach a user verifier because PAM consumers normally
+    // run as root. Every other UID must exactly match the configured caller.
+    // Filesystem permissions are defense in depth, not an identity check.
+    if peer_uid != expected_uid && peer_uid != UID_ROOT {
         tracing::warn!(
             uid = peer_uid,
             expected_uid,
             peer_pid = creds.pid(),
-            "accepting connection from unexpected uid (filesystem ACL is primary defense)"
+            "rejecting connection from unexpected uid"
         );
+        return Err(HandlerError::UidMismatch {
+            actual: peer_uid,
+            expected: expected_uid,
+        });
     }
     let request: Request = read_frame(&mut stream).await?;
     tracing::debug!(?request, "request decoded");
@@ -382,14 +375,12 @@ async fn dispatch(
 /// branch logs at the appropriate level and the spawning task
 /// swallows the result so accept-loop liveness is preserved.
 ///
-/// The `UidMismatch` variant was retired when the SO_PEERCRED check
-/// became advisory (the filesystem ACL on the socket is the primary
-/// defense; sudo's PAM namespace surfaces the peer as `nobody` so a
-/// hard mismatch reject locked out the production path).
 #[derive(Debug, Error)]
 enum HandlerError {
     #[error("getsockopt(SO_PEERCRED) failed: {0}")]
     PeerCredentials(nix::errno::Errno),
+    #[error("peer uid {actual} does not match expected uid {expected}")]
+    UidMismatch { actual: u32, expected: u32 },
     #[error("frame I/O failed: {0}")]
     Frame(#[from] FrameError),
 }

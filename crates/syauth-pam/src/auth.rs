@@ -29,7 +29,7 @@
 
 use std::{fs::OpenOptions, io::Write, os::unix::net::UnixStream, path::Path, time::Duration};
 
-use syauth_core::{Bond, BondError, BondStatus, BondStore, NONCE_LEN};
+use syauth_core::{Bond, BondError, BondStatus, BondStore, NONCE_LEN, SIGNATURE_LEN};
 use syauth_presenced::{
     OUTCOME_REASON_BAD_SIGNATURE, OUTCOME_REASON_BUSY, OUTCOME_REASON_DENIED, OUTCOME_REASON_OK, OUTCOME_REASON_REPLAY,
     OUTCOME_REASON_RESPONSE_TIMEOUT, OUTCOME_REASON_TRANSPORT_ERROR, OUTCOME_REASON_UNKNOWN_PEER, Request, Response, read_frame_blocking,
@@ -82,6 +82,10 @@ pub const OUTCOME_REASON_OFFLINE: &str = "offline";
 /// BlueZ adapter is missing. SPEC §6 Failure Taxonomy row "BlueZ
 /// adapter goes down mid-call".
 pub const OUTCOME_REASON_ADAPTER_MISSING: &str = "adapter-missing";
+
+/// A daemon response whose verdict, reason, and proof fields contradict one
+/// another. This is a local protocol violation and fails closed.
+pub const OUTCOME_REASON_INVALID_RESPONSE: &str = "invalid-response";
 
 /// `last.log` verb for a success outcome.
 const LAST_LOG_VERB_SUCCESS: &str = "success";
@@ -271,7 +275,16 @@ fn authenticate_inner(cfg: &Config) -> AuthOutcome {
 
     // -- step 4: map response.reason to PAM code -----------------------
     match response {
-        Response::Challenge { reason, .. } => {
+        Response::Challenge { ok, signature, reason } => {
+            let success_proof_is_valid =
+                ok && reason == OUTCOME_REASON_OK && signature.as_deref().is_some_and(|proof| proof.len() == SIGNATURE_LEN);
+            let failure_is_consistent = !ok && reason != OUTCOME_REASON_OK;
+            if !success_proof_is_valid && !failure_is_consistent {
+                return AuthOutcome::AuthErr {
+                    reason: OUTCOME_REASON_INVALID_RESPONSE,
+                    peer_id: Some(peer_id),
+                };
+            }
             let (code, static_reason) = outcome_reason_to_pam(&reason);
             if code == PAM_SUCCESS {
                 AuthOutcome::Success { peer_id }
@@ -608,6 +621,36 @@ mod tests {
             other => panic!("expected Success, got {other:?}"),
         }
         assert_eq!(outcome.to_pam_code(), PAM_SUCCESS);
+    }
+
+    /// A contradictory response must not authenticate, even when its
+    /// textual reason claims success.
+    #[test]
+    fn authenticate_rejects_ok_reason_with_false_verdict() {
+        let tmp = make_tempdir_0o700();
+        let (cfg, _peer_id) = config_with_one_bonded(&tmp);
+        let _daemon = MockDaemonHandle::new(cfg.socket_path.clone(), OUTCOME_REASON_OK, false, true);
+        let outcome = authenticate(&cfg);
+        assert!(
+            matches!(outcome, AuthOutcome::AuthErr { .. }),
+            "contradictory success response must fail closed"
+        );
+        assert_eq!(outcome.to_pam_code(), PAM_AUTH_ERR);
+    }
+
+    /// A successful response without the daemon's proof field is
+    /// malformed and must not authenticate.
+    #[test]
+    fn authenticate_rejects_success_without_signature() {
+        let tmp = make_tempdir_0o700();
+        let (cfg, _peer_id) = config_with_one_bonded(&tmp);
+        let _daemon = MockDaemonHandle::new(cfg.socket_path.clone(), OUTCOME_REASON_OK, true, false);
+        let outcome = authenticate(&cfg);
+        assert!(
+            matches!(outcome, AuthOutcome::AuthErr { .. }),
+            "unsigned success response must fail closed"
+        );
+        assert_eq!(outcome.to_pam_code(), PAM_AUTH_ERR);
     }
 
     /// TC-03: mock daemon replies `busy` → `PAM_AUTHINFO_UNAVAIL`.

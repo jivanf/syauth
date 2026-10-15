@@ -81,7 +81,7 @@ mod tests {
 
     #[test]
     fn version_is_non_empty() {
-        assert!(!VERSION.is_empty());
+        assert!(!std::hint::black_box(VERSION).is_empty());
     }
 
     #[test]
