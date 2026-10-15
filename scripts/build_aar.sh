@@ -96,12 +96,6 @@ if ! command -v cargo-ndk &> /dev/null; then
     exit 1
 fi
 
-if ! command -v uniffi-bindgen &> /dev/null; then
-    echo "Error: uniffi-bindgen not found" >&2
-    echo "Install with: cargo install uniffi-bindgen --version 0.29" >&2
-    exit 1
-fi
-
 # Verify rust Android targets are installed.
 for target in "${!ANDROID_TARGETS[@]}"; do
     if ! rustup target list --installed | grep -q "^${target}$"; then
@@ -132,7 +126,7 @@ echo "==> Generating Kotlin bindings"
 mkdir -p "${BINDINGS_DIR}"
 (
     cd "${MOBILE_DIR}"
-    uniffi-bindgen generate "${UDL_FILE}" --language kotlin --out-dir "${BINDINGS_DIR}"
+    cargo run -p syauth-mobile --features bindgen-cli --bin uniffi-bindgen -- generate "${UDL_FILE}" --language kotlin --out-dir "${BINDINGS_DIR}"
 )
 
 # ---------------------------------------------------------------------------

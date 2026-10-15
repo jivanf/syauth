@@ -28,6 +28,8 @@ RuntimeDirectory=syauth
 RuntimeDirectoryMode=0700
 StateDirectory=syauth
 StateDirectoryMode=0700
+LogsDirectory=syauth
+LogsDirectoryMode=0700
 # Clean shutdown: SIGTERM is the default; the daemon's signal handler
 # drops the pidfile lock + unlinks the pidfile + exits within ~1s.
 KillSignal=SIGTERM
