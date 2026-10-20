@@ -234,6 +234,8 @@ public class PersistentGattClient internal constructor(
         val handle = gattOpener.open(device, autoConnect, gattCallback)
         if (handle == null) {
             Log.w(PERSISTENT_GATT_LOG_TAG, "start: connectGatt returned null")
+            reconnectHandler.removeCallbacks(reconnectRunnable)
+            reconnectHandler.postDelayed(reconnectRunnable, RECONNECT_INTERVAL_MS)
             return
         }
         gatt.set(handle)

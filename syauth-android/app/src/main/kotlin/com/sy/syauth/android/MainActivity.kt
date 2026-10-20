@@ -26,7 +26,9 @@ import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -136,6 +138,13 @@ const val HOME_REVOKE_BUTTON_TAG: String = "syauth.home.revoke"
 
 /** Test tag attached to the "?" diagnostic button on the home route. */
 const val HOME_DIAGNOSTIC_BUTTON_TAG: String = "syauth.home.diagnostic"
+
+/** Test tag for the live Bluetooth availability message on the paired home card. */
+const val HOME_BLUETOOTH_STATUS_TAG: String = "syauth.home.bluetooth-status"
+
+internal const val BLUETOOTH_OFF_MESSAGE: String =
+    "Bluetooth is off. Turn it on to receive approval requests."
+internal const val BLUETOOTH_ON_MESSAGE: String = "Bluetooth is on. Ready for approval requests."
 
 // Bond store filename comes from `BondStore.BOND_RECORD_FILE_NAME` so this
 // route never duplicates the literal.
@@ -275,6 +284,25 @@ class MainActivity : FragmentActivity() {
      * field is read-once).
      */
     internal val bondRecord = mutableStateOf<BondRecord?>(null)
+
+    /** Live adapter state rendered by the home screen. */
+    internal val bluetoothEnabled = mutableStateOf(false)
+
+    private var bluetoothReceiverRegistered: Boolean = false
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            bluetoothEnabled.value = state == BluetoothAdapter.STATE_ON
+            if (state == BluetoothAdapter.STATE_ON && bondRecord.value != null) {
+                startSyauthCompanionForegroundService()
+            }
+        }
+    }
+
+    private fun readBluetoothEnabled(): Boolean = runCatching {
+        getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+    }.getOrDefault(false)
 
     /**
      * Runtime permission gate for the post-bond GATT client path.
@@ -529,6 +557,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        bluetoothEnabled.value = readBluetoothEnabled()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             cdmPairScanner = AndroidCdmPairCompanionScanner(
                 activity = this,
@@ -575,12 +604,35 @@ class MainActivity : FragmentActivity() {
                         activity = this,
                         approvePayload = approvePayload.value,
                         bondRecord = bondRecord.value,
+                        bluetoothEnabled = bluetoothEnabled.value,
                         cdmPairScanner = cdmPairScanner,
                         onRevoke = ::onBondRevokeTapped,
                     )
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        bluetoothEnabled.value = readBluetoothEnabled()
+        if (!bluetoothReceiverRegistered) {
+            ContextCompat.registerReceiver(
+                this,
+                bluetoothStateReceiver,
+                IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            bluetoothReceiverRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (bluetoothReceiverRegistered) {
+            unregisterReceiver(bluetoothStateReceiver)
+            bluetoothReceiverRegistered = false
+        }
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -632,6 +684,7 @@ private fun SyauthApp(
     activity: FragmentActivity,
     approvePayload: ApprovePayload?,
     bondRecord: BondRecord?,
+    bluetoothEnabled: Boolean,
     cdmPairScanner: AndroidCdmPairCompanionScanner?,
     onRevoke: () -> Unit,
 ) {
@@ -655,6 +708,7 @@ private fun SyauthApp(
             HomeRoute(
                 bondRecord = bondRecord,
                 pairedAtMillis = pairedAtMillis,
+                bluetoothEnabled = bluetoothEnabled,
                 onPairTapped = { navController.navigate(NavRoutes.PAIR) },
                 onRevokeTapped = onRevoke,
                 onDiagnosticTapped = { navController.navigate(NavRoutes.DIAGNOSTIC) },
@@ -862,6 +916,7 @@ private val BLUETOOTH_RUNTIME_PERMISSIONS: Array<String> = arrayOf(
 private fun HomeRoute(
     bondRecord: BondRecord?,
     pairedAtMillis: Long,
+    bluetoothEnabled: Boolean,
     onPairTapped: () -> Unit,
     onRevokeTapped: () -> Unit,
     onDiagnosticTapped: () -> Unit,
@@ -892,6 +947,7 @@ private fun HomeRoute(
                 PairedHomeBody(
                     bondRecord = bondRecord,
                     pairedAtMillis = pairedAtMillis,
+                    bluetoothEnabled = bluetoothEnabled,
                     onRepairTapped = onPairTapped,
                     onRevokeTapped = { revokeDialogState.value = true },
                 )
@@ -942,6 +998,7 @@ private fun UnpairedHomeBody(onPairTapped: () -> Unit) {
 private fun PairedHomeBody(
     bondRecord: BondRecord,
     pairedAtMillis: Long,
+    bluetoothEnabled: Boolean,
     onRepairTapped: () -> Unit,
     onRevokeTapped: () -> Unit,
 ) {
@@ -952,6 +1009,12 @@ private fun PairedHomeBody(
     if (pairedAtMillis > 0L) {
         Text(text = "paired:  ${formatPairedAt(pairedAtMillis)}")
     }
+    Spacer(modifier = Modifier.height(12.dp))
+    Text(
+        text = bluetoothStatusMessage(bluetoothEnabled),
+        color = if (bluetoothEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        modifier = Modifier.semantics { testTag = HOME_BLUETOOTH_STATUS_TAG },
+    )
     Spacer(modifier = Modifier.height(24.dp))
     androidx.compose.foundation.layout.Row(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -970,6 +1033,9 @@ private fun PairedHomeBody(
         }
     }
 }
+
+internal fun bluetoothStatusMessage(enabled: Boolean): String =
+    if (enabled) BLUETOOTH_ON_MESSAGE else BLUETOOTH_OFF_MESSAGE
 
 /**
  * Truncate the BLAKE3-derived 32-char `peer_id` to its first

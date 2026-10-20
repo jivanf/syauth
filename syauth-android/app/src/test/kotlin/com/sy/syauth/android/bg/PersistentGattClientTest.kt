@@ -62,7 +62,7 @@ private val TEST_SERVICE_UUID: UUID =
     UUID.fromString("5a4e8e3c-1c4c-4a17-9c81-d518a55a0001")
 
 private class RecordingOpener(
-    private val handle: BluetoothGatt,
+    private val handle: BluetoothGatt?,
 ) : GattOpener {
     var openCalls: Int = 0
         private set
@@ -78,7 +78,7 @@ private class RecordingOpener(
         device: BluetoothDevice,
         autoConnect: Boolean,
         callback: BluetoothGattCallback,
-    ): BluetoothGatt {
+    ): BluetoothGatt? {
         openCalls += 1
         lastDevice = device
         lastAutoConnect = autoConnect
@@ -86,6 +86,7 @@ private class RecordingOpener(
         lastCallback = callback
         return handle
     }
+
 }
 
 private fun ctx(): Context = ApplicationProvider.getApplicationContext()
@@ -144,6 +145,27 @@ private fun shadowGattAddService(
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PersistentGattClientTest {
+
+    @Test
+    fun null_gatt_handle_retries_after_bluetooth_is_reenabled() {
+        val opener = RecordingOpener(handle = null)
+        val client = PersistentGattClient(
+            context = ctx(),
+            adapter = BluetoothAdapter.getDefaultAdapter(),
+            peerId = TEST_PEER_ID,
+            deviceMac = TEST_DEVICE_MAC,
+            onChallenge = { _, _ -> },
+            gattOpener = opener,
+        )
+
+        client.start()
+        assertEquals(1, opener.openCalls)
+        shadowOf(Looper.getMainLooper())
+            .idleFor(PersistentGattClient.RECONNECT_INTERVAL_MS, TimeUnit.MILLISECONDS)
+
+        assertEquals("a null handle must not permanently wedge reconnect", 2, opener.openCalls)
+        assertEquals(listOf(true, false), opener.autoConnectCalls)
+    }
 
     @Test
     fun auto_connect_true_passed_to_connectGatt() {
