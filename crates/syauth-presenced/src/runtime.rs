@@ -47,6 +47,12 @@ pub const DEFAULT_AUDIT_LOG_PATH: &str = "/var/lib/syauth/last.log";
 /// `crates/syauth-pam/src/auth.rs::load_bond_key_from_file`.
 pub const BOND_KEY_FILE_EXT: &str = ".bin";
 
+/// BlueZ can report the adapter object a few seconds after
+/// `bluetooth.service` itself becomes active during boot. Retry the peripheral
+/// open instead of leaving the long-lived verifier permanently socket-only.
+const ADAPTER_STARTUP_ATTEMPTS: u32 = 30;
+const ADAPTER_STARTUP_RETRY_DELAY: Duration = Duration::from_secs(1);
+
 /// Basename of the single-instance pidfile under
 /// `${XDG_RUNTIME_DIR}/syauth/`. Anchored in SPEC §3 scope item #1.
 pub const PIDFILE_BASENAME: &str = "presenced.pid";
@@ -329,13 +335,36 @@ async fn maybe_spawn_orchestrator(
     // spin up on the next reload.
     type PairEventRx = tokio::sync::mpsc::Receiver<([u8; 32], [u8; 32])>;
     let (peripheral, pair_events): (Arc<dyn Peripheral + Send + Sync>, Option<PairEventRx>) = match config.peripheral_mode {
-        PeripheralMode::Real => match PersistentPeripheral::new(DEFAULT_ADAPTER_NAME).await {
-            Ok((p, rx)) => (p, Some(rx)),
-            Err(err) => {
-                warn_no_orchestrator(&format!("BlueZ adapter open failed: {err}"));
-                return (None, None, None);
+        PeripheralMode::Real => {
+            let mut last_error = None;
+            let mut opened = None;
+            for attempt in 1..=ADAPTER_STARTUP_ATTEMPTS {
+                match PersistentPeripheral::new(DEFAULT_ADAPTER_NAME).await {
+                    Ok(result) => {
+                        opened = Some(result);
+                        break;
+                    }
+                    Err(err) => {
+                        last_error = Some(err);
+                        if attempt < ADAPTER_STARTUP_ATTEMPTS {
+                            tracing::warn!(attempt, "BlueZ adapter not ready; retrying");
+                            tokio::time::sleep(ADAPTER_STARTUP_RETRY_DELAY).await;
+                        }
+                    }
+                }
             }
-        },
+            match opened {
+                Some((p, rx)) => (p, Some(rx)),
+                None => {
+                    let reason = last_error.map_or_else(
+                        || "BlueZ adapter open failed".to_owned(),
+                        |err| format!("BlueZ adapter open failed after {ADAPTER_STARTUP_ATTEMPTS} attempts: {err}"),
+                    );
+                    warn_no_orchestrator(&reason);
+                    return (None, None, None);
+                }
+            }
+        }
         PeripheralMode::Fake => (seed_fake_peripheral(config), None),
     };
     // Load any pre-existing non-revoked bond into the orchestrator's
