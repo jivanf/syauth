@@ -23,6 +23,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.ActivityOptions
 import android.app.Service
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -576,7 +577,26 @@ public class SyauthCompanionService : Service() {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            runCatching { pending.send() }
+            // Always post a full-screen authorization notification. It is the
+            // reliable OS-mediated route when background activity starts are
+            // restricted, and also leaves a visible pending request if the
+            // full-screen presentation is suppressed by user settings.
+            ApproveNotification.showApprovalActivity(
+                context = context,
+                approvalIntent = intent,
+                hostname = hostname,
+                peerId = peerId,
+            )
+            val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ActivityOptions.makeBasic().apply {
+                    setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                    )
+                }.toBundle()
+            } else {
+                null
+            }
+            runCatching { pending.send(context, 0, null, null, null, null, options) }
                 .onFailure { Log.w(SYAUTH_BG_LOG_TAG, "approval pending-intent send failed peer=$peerId", it) }
         }
     }

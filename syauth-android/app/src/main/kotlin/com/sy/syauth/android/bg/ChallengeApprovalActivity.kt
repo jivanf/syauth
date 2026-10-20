@@ -314,6 +314,7 @@ public class ChallengeApprovalActivity : FragmentActivity() {
     private var resolvedHostname: String = ""
     private var resolvedChallenge: ByteArray = ByteArray(0)
     private var resolvedKeystoreAlias: String = ""
+    private var automaticPromptStarted: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -339,6 +340,26 @@ public class ChallengeApprovalActivity : FragmentActivity() {
         lastPromptText = promptText
         Log.i(APPROVAL_LOG_TAG, "render peer=$peerId host=$hostname")
         setContent { ApprovalContent(promptText = promptText, onApprove = ::onApproveClicked, onCancel = ::onCancelClicked) }
+    }
+
+    /**
+     * A fresh desktop request is itself the user's request to authenticate.
+     * Start BiometricPrompt as soon as this activity reaches the foreground;
+     * retaining the Approve button gives the user a retry surface if Android
+     * temporarily refuses to display the system prompt.
+     */
+    override fun onPostResume() {
+        super.onPostResume()
+        if (
+            !automaticPromptStarted &&
+            resolvedPeerId.isNotEmpty() &&
+            resolvedChallenge.isNotEmpty() &&
+            resolvedKeystoreAlias.isNotEmpty()
+        ) {
+            automaticPromptStarted = true
+            Log.i(APPROVAL_LOG_TAG, "starting biometric automatically peer=$resolvedPeerId")
+            onApproveClicked()
+        }
     }
 
     /** Test seam: invoked by the Compose Cancel button. */

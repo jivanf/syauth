@@ -150,6 +150,30 @@ public object ApproveNotification {
     }
 
     /**
+     * Post the production approval activity as a full-screen intent. Android
+     * may reject an ordinary background activity start, while this path is
+     * explicitly mediated by the high-importance authorization channel.
+     */
+    public fun showApprovalActivity(
+        context: Context,
+        approvalIntent: Intent,
+        hostname: String,
+        peerId: String,
+    ): NotificationId {
+        ensureChannel(context)
+        val notificationId = peerId.hashCode()
+        val pending = PendingIntent.getActivity(
+            context,
+            REQUEST_CODE_BASE xor notificationId,
+            approvalIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager?.notify(notificationId, build(context, hostname, pending))
+        return notificationId
+    }
+
+    /**
      * Build the intent that MainActivity will react to. Exposed so
      * unit tests can inspect the extras without going through the
      * `PendingIntent` round-trip (which mutates extras on some API

@@ -128,10 +128,9 @@ class BiometricPromptTest {
             ChallengeApprovalActivity::class.java,
             fixtureIntent(),
         ).create().start().resume()
-        val activity = controller.get()
+        controller.get()
 
-        activity.onApproveClicked()
-        assertEquals("first Approve invokes gate exactly once", 1, gate.callCount)
+        assertEquals("first request invokes gate exactly once", 1, gate.callCount)
         gate.succeed(FIXTURE_SIGNATURE)
 
         // The activity should finish after the first sign;
@@ -144,11 +143,10 @@ class BiometricPromptTest {
             ChallengeApprovalActivity::class.java,
             fixtureIntent(),
         ).create().start().resume()
-        val secondActivity = secondController.get()
-        secondActivity.onApproveClicked()
+        secondController.get()
         gate.succeed(SECOND_FIXTURE_SIGNATURE)
 
-        assertEquals("each Approve round invokes gate exactly once", 2, gate.callCount)
+        assertEquals("each request invokes gate exactly once", 2, gate.callCount)
         assertEquals(2, sink.calls.size)
         assertArrayEquals(
             "first response carries the first signature",

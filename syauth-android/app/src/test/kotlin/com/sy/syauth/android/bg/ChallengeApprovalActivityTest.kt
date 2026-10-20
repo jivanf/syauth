@@ -34,6 +34,7 @@ import org.robolectric.annotation.Config
 private const val FIXTURE_HOSTNAME: String = "alex-desktop"
 private const val FIXTURE_PEER_ID: String = "AA:BB:CC:DD:EE:FF"
 private const val FIXTURE_CHALLENGE_LEN: Int = 33
+private const val FIXTURE_KEYSTORE_ALIAS: String = "syauth.test.alias"
 private const val EXPECTED_PROMPT_TEXT: String =
     "alex-desktop is requesting sudo (peer_id DD:EE:FF)"
 
@@ -41,6 +42,17 @@ private class RecordingCancelSink : CancelSink {
     val calls: MutableList<Pair<String, ByteArray>> = mutableListOf()
     override fun onCancel(peerId: String, deniedFrameBytes: ByteArray) {
         calls += peerId to deniedFrameBytes
+    }
+}
+
+private class AutoStartRecordingBiometricGate : BiometricGate {
+    var calls: Int = 0
+    override fun authenticate(
+        keystoreAlias: String,
+        challengeBytes: ByteArray,
+        callback: BiometricGateCallback,
+    ) {
+        calls += 1
     }
 }
 
@@ -101,5 +113,19 @@ class ChallengeApprovalActivityTest {
         val activity = controller.get()
 
         assertEquals(EXPECTED_PROMPT_TEXT, activity.lastPromptText)
+    }
+
+    @Test
+    fun starts_biometric_automatically_when_resumed() {
+        val gate = AutoStartRecordingBiometricGate()
+        ChallengeApprovalActivity.biometricGate = gate
+        val intent = fixtureIntent().apply {
+            putExtra(EXTRA_KEYSTORE_ALIAS, FIXTURE_KEYSTORE_ALIAS)
+        }
+
+        Robolectric.buildActivity(ChallengeApprovalActivity::class.java, intent)
+            .create().start().resume().visible().get()
+
+        assertEquals(1, gate.calls)
     }
 }
