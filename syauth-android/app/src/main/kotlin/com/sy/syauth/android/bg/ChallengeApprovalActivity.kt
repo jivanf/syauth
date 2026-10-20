@@ -310,6 +310,10 @@ public class ChallengeApprovalActivity : FragmentActivity() {
     internal var lastPromptText: String = ""
         private set
 
+    /** True once a terminal approval outcome removes this transient task. */
+    internal var approvalTaskRemoved: Boolean = false
+        private set
+
     private var resolvedPeerId: String = ""
     private var resolvedHostname: String = ""
     private var resolvedChallenge: ByteArray = ByteArray(0)
@@ -366,7 +370,7 @@ public class ChallengeApprovalActivity : FragmentActivity() {
     internal fun onCancelClicked() {
         Log.i(APPROVAL_LOG_TAG, "cancel peer=$resolvedPeerId reason=$DENIED_FRAME_REASON")
         cancelSink?.onCancel(resolvedPeerId, DENIED_FRAME_BYTES)
-        finish()
+        finishApprovalTask()
     }
 
     /**
@@ -405,8 +409,19 @@ public class ChallengeApprovalActivity : FragmentActivity() {
     private fun writeResponseAndFinish(responseBytes: ByteArray) {
         responseSink?.onResponse(resolvedPeerId, responseBytes)
         if (!isFinishing) {
-            finish()
+            finishApprovalTask()
         }
+    }
+
+    /**
+     * The approval UI is a one-shot interruption, not a destination the user
+     * navigated to. Remove its task after every terminal result so Android
+     * restores the previously active app instead of leaving syauth behind in
+     * Recents or on screen.
+     */
+    private fun finishApprovalTask() {
+        approvalTaskRemoved = true
+        finishAndRemoveTask()
     }
 
     /**

@@ -128,10 +128,11 @@ class BiometricPromptTest {
             ChallengeApprovalActivity::class.java,
             fixtureIntent(),
         ).create().start().resume()
-        controller.get()
+        val activity = controller.get()
 
         assertEquals("first request invokes gate exactly once", 1, gate.callCount)
         gate.succeed(FIXTURE_SIGNATURE)
+        assertTrue("transient approval task is removed after success", activity.approvalTaskRemoved)
 
         // The activity should finish after the first sign;
         // a second Approve tap on the same activity would normally

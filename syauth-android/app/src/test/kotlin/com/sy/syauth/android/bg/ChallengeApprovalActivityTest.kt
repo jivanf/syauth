@@ -102,6 +102,7 @@ class ChallengeApprovalActivityTest {
         assertEquals(FIXTURE_PEER_ID, sink.calls[0].first)
         assertArrayEquals(DENIED_FRAME_BYTES, sink.calls[0].second)
         assertTrue("activity is finishing after cancel", activity.isFinishing)
+        assertTrue("transient approval task is removed after cancel", activity.approvalTaskRemoved)
     }
 
     @Test
