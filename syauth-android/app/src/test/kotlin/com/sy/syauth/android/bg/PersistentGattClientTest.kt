@@ -70,6 +70,7 @@ private class RecordingOpener(
         private set
     var lastAutoConnect: Boolean? = null
         private set
+    val autoConnectCalls: MutableList<Boolean> = mutableListOf()
     var lastCallback: BluetoothGattCallback? = null
         private set
 
@@ -81,6 +82,7 @@ private class RecordingOpener(
         openCalls += 1
         lastDevice = device
         lastAutoConnect = autoConnect
+        autoConnectCalls += autoConnect
         lastCallback = callback
         return handle
     }
@@ -199,6 +201,7 @@ class PersistentGattClientTest {
             2,
             opener.openCalls,
         )
+        assertEquals(listOf(true, false), opener.autoConnectCalls)
     }
 
     @Test

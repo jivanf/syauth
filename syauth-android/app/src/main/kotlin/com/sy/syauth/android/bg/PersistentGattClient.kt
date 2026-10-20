@@ -219,6 +219,10 @@ public class PersistentGattClient internal constructor(
      * without further app calls. Idempotent.
      */
     public fun start() {
+        startWithMode(AUTO_CONNECT_TRUE)
+    }
+
+    private fun startWithMode(autoConnect: Boolean) {
         stopped.set(false)
         if (gatt.get() != null) return
         val device = runCatching { adapter.getRemoteDevice(deviceMac) }.getOrNull()
@@ -226,8 +230,8 @@ public class PersistentGattClient internal constructor(
             Log.w(PERSISTENT_GATT_LOG_TAG, "start: getRemoteDevice($deviceMac) null")
             return
         }
-        Log.i(PERSISTENT_GATT_LOG_TAG, "start: opening autoConnect=true to $deviceMac")
-        val handle = gattOpener.open(device, AUTO_CONNECT_TRUE, gattCallback)
+        Log.i(PERSISTENT_GATT_LOG_TAG, "start: opening autoConnect=$autoConnect to $deviceMac")
+        val handle = gattOpener.open(device, autoConnect, gattCallback)
         if (handle == null) {
             Log.w(PERSISTENT_GATT_LOG_TAG, "start: connectGatt returned null")
             return
@@ -285,7 +289,11 @@ public class PersistentGattClient internal constructor(
             runCatching { handle.disconnect() }
             runCatching { handle.close() }
         }
-        start()
+        // Recovery must be eager. Android's autoConnect scan can remain
+        // pending indefinitely after BlueZ recreates its GATT application;
+        // a direct connection gives the controller an immediate attempt.
+        // Once connected, the same BluetoothGatt handle remains persistent.
+        startWithMode(AUTO_CONNECT_FALSE)
     }
 
     /**
@@ -457,5 +465,6 @@ public class PersistentGattClient internal constructor(
          * "optimisation" cannot silently flip it to `false`.
          */
         private const val AUTO_CONNECT_TRUE: Boolean = true
+        private const val AUTO_CONNECT_FALSE: Boolean = false
     }
 }
