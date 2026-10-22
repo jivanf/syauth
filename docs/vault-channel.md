@@ -121,6 +121,28 @@ verification remain open. This adapter does not authorize local callers itself.
 
 ## Application contract
 
+### Local verifier IPC contract (S-022)
+
+Use a separate Unix socket from PAM RPC; never log request/response objects.
+One request per connection: `SYVLOC01` (8 bytes), operation (1 byte: wrap=1,
+unwrap=2), account SHA-256 (32 bytes), payload size (2-byte big-endian), payload.
+Wrap payloads are exactly 32/64 bytes; unwrap payloads are exactly 60/92 bytes.
+Reject the header before allocating/reading a payload with any other size.
+The verifier obtains UID from kernel peer credentials and builds host/enrollment
+binding and request ID itself from trusted metadata plus fresh randomness.
+Client bytes cannot choose those fields. There is no root-UID exception to the
+selected enrollment's exact UID match.
+
+Response: `SYVRES01` (8 bytes), status (1 byte: success=0, denied=1,
+unavailable=2), payload size (2-byte big-endian), payload. Success carries only
+32/64/60/92 bytes; failures carry no payload. The client must additionally check
+the success size for its requested operation. All payload buffers are wiping
+owners, with no Debug/serialization logging surface. Headers and transfer sizes
+are public metadata; never include backend diagnostics in protocol errors.
+The caller keeps its write half open while awaiting a reply. Any additional byte
+or connection closure cancels the pending operation. Socket registration,
+concurrency/timeout enforcement and integration remain S-022 runtime gates.
+
 ### Canonical application records (S-022)
 
 All integers are unsigned big-endian. The authenticated associated data for

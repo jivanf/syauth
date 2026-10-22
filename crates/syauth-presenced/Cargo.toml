@@ -94,6 +94,8 @@ notify = { version = "8", default-features = false }
 # same crate already underpins `crates/syauth-pam/src/auth.rs::pam_sm_authenticate`,
 # so the workspace dependency surface is unchanged.
 getrandom = "0.3"
+# S-022 vault requests never leave an owned wiping buffer.
+zeroize = "1"
 # S-006: hex render of the challenge nonce for the audit log line
 # (`{peer_id, nonce_hex, ...}`). The crate has zero transitive deps
 # beyond `core`, so the workspace closure stays tight.

@@ -227,3 +227,20 @@ No runtime completion claimed by this document.
 - Root enrollment and caller authorization must supply the pinned configuration
   and canonical request. Daemon registration, phone coordinator, IPC, Bitwarden
   changes and restart/Firefox/recovery verification are still open.
+
+## Local authorization and codec checkpoint — October 22, 2026
+
+- `crates/syauth-presenced/src/vault_authorization.rs` derives caller identity
+  from kernel socket credentials and constructs fresh, trusted-bound canonical
+  requests. The root-owned metadata loader is a separate, still-open requirement.
+- `vault_ipc.rs` defines bounded request/response encoding with wiping payload
+  owners, no Debug logging and no secret-bearing failure responses. Its wire
+  contract is pinned in `docs/vault-channel.md` for the native client adapter.
+- Real socket-pair tests cover UID/account rejection, request rebinding,
+  fresh IDs, a fixed read deadline, malformed/truncated payloads, operation-specific
+  sizes and success/failure response roundtrips.
+- All 15 focused tests pass. Full workspace tests and final Clippy/formatting
+  pass; the lint gate still fails only the three documented maintenance advisories.
+- The running daemon and PAM socket were not changed. Listener registration,
+  enrollment provisioning, cancellation propagation, transport wiring and
+  Bitwarden native integration remain open.

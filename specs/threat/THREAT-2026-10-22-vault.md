@@ -85,6 +85,24 @@ runtime requirements remain open, so V1/V2/V5 are not closed by framing tests.
 
 ## 7. Residual risks
 
+### Local authorization checkpoint
+
+`crates/syauth-presenced/src/vault_authorization.rs` checks kernel Unix-socket
+peer credentials before reading request bytes, applies a fixed three-second
+read deadline, matches the requested account to trusted enrollment metadata,
+and constructs binding/request IDs inside the verifier. Tests use real socket
+pairs; another UID/account and malformed payloads are rejected. There is no
+root-UID bypass of the selected enrollment's UID check.
+
+`vault_ipc.rs` uses a separate bounded binary format, not the PAM request types
+that are logged with Debug. It rejects unsupported sizes before payload reads,
+owns sensitive buffers with Zeroizing, emits no backend diagnostics and gives
+failure responses no payload. Client decoding checks success sizes against the
+requested operation. These are library-boundary mitigations for V4/V5 only.
+Root-owned enrollment loading, listener permissions/concurrency, cancellation
+propagation, actual BLE/IPC wiring and native Bitwarden integration remain open;
+the findings are not closed and this is not deployment authorization.
+
 No protection against a compromised endpoint after authorized unlock; no secure
 distance measurement; classical identity signatures; radio jamming; traffic
 analysis. Do not claim these are removed by hybrid key exchange. Master-password
