@@ -26,16 +26,40 @@ pub const VAULT_NOTIFY_UUID: Uuid = Uuid::from_u128(0xd433ae602d714a89b060b5b5e3
 pub const VAULT_WRITE_UUID: Uuid = Uuid::from_u128(0xd433ae602d714a89b060b5b5e355a202);
 const PACKET_QUEUE_DEPTH: usize = 512;
 const PEER_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+const TRANSACTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+const LINK_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 
-/// Admission failure; no vault operation has started.
+/// Admission or transaction failure; never an authorization result.
 #[derive(Debug, thiserror::Error)]
 pub enum VaultGattError {
+    /// Packet does not fit the negotiated BLE value size.
+    #[error("invalid vault packet size")]
+    InvalidPacket,
+    /// The nonrenewable transaction budget elapsed.
+    #[error("vault transaction timed out")]
+    Timeout,
     /// Another request owns this endpoint.
     #[error("vault endpoint busy")]
     Busy,
     /// The enrolled notification link is not ready.
     #[error("vault endpoint unavailable")]
     Unavailable,
+}
+
+struct Lease {
+    epoch: u64,
+    deadline: tokio::time::Instant,
+}
+impl Lease {
+    fn check(&self, active: bool, epoch: u64, now: tokio::time::Instant) -> Result<(), VaultGattError> {
+        if now >= self.deadline {
+            return Err(VaultGattError::Timeout);
+        }
+        if !active || epoch != self.epoch {
+            return Err(VaultGattError::Unavailable);
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -62,10 +86,33 @@ impl LinkPolicy for EnrolledLink {
 
 struct LinkState {
     policy: Arc<dyn LinkPolicy>,
-    writer: Mutex<Option<CharacteristicWriter>>,
+    writer: Mutex<Option<Box<dyn NotifySink>>>,
     active: AtomicBool,
     epoch: AtomicU64,
     packets: mpsc::Sender<(u64, Vec<u8>)>,
+}
+
+#[async_trait]
+trait NotifySink: Send + Sync {
+    fn address(&self) -> Address;
+    fn limit(&self) -> usize;
+    fn closed(&self) -> bool;
+    async fn send(&self, packet: &[u8]) -> std::io::Result<()>;
+}
+#[async_trait]
+impl NotifySink for CharacteristicWriter {
+    fn address(&self) -> Address {
+        self.device_address()
+    }
+    fn limit(&self) -> usize {
+        self.mtu().min(512)
+    }
+    fn closed(&self) -> bool {
+        self.is_closed().unwrap_or(true)
+    }
+    async fn send(&self, packet: &[u8]) -> std::io::Result<()> {
+        CharacteristicWriter::send(self, packet).await
+    }
 }
 
 impl LinkState {
@@ -104,6 +151,90 @@ pub struct VaultGatt {
     task: JoinHandle<()>,
 }
 
+/// Exclusive connection-bound reservation; TLS must authenticate every exchange.
+pub struct VaultTransaction {
+    value_limit: usize,
+    failed: bool,
+    endpoint: Arc<VaultGatt>,
+    lease: Lease,
+    _guard: tokio::sync::OwnedMutexGuard<()>,
+}
+impl VaultTransaction {
+    /// Maximum BLE attribute size for this reserved connection.
+    pub fn value_limit(&self) -> usize {
+        self.value_limit
+    }
+    /// Receive one BLE value without joining packet boundaries.
+    pub async fn receive(&mut self) -> Result<Vec<u8>, VaultGattError> {
+        self.check()?;
+        self.failed = true;
+        let result = tokio::time::timeout_at(self.lease.deadline, self.receive_packet())
+            .await
+            .unwrap_or(Err(VaultGattError::Timeout));
+        self.failed = result.is_err();
+        result
+    }
+    async fn receive_packet(&self) -> Result<Vec<u8>, VaultGattError> {
+        let mut incoming = self.endpoint.incoming.lock().await;
+        let packet = loop {
+            self.check_lease()?;
+            if self.endpoint.state.writer.lock().await.as_ref().is_none_or(|w| w.closed()) {
+                return Err(VaultGattError::Unavailable);
+            }
+            tokio::select! {
+                packet = incoming.recv() => break packet.ok_or(VaultGattError::Unavailable)?,
+                () = tokio::time::sleep(LINK_POLL_INTERVAL) => {}
+            }
+        };
+        self.check_lease()?;
+        if packet.0 != self.lease.epoch {
+            return Err(VaultGattError::Unavailable);
+        }
+        Ok(packet.1)
+    }
+    /// Send one complete BLE value within this transaction's deadline.
+    pub async fn send(&mut self, packet: &[u8]) -> Result<(), VaultGattError> {
+        self.check()?;
+        self.failed = true;
+        let result = tokio::time::timeout_at(self.lease.deadline, self.send_packet(packet))
+            .await
+            .unwrap_or(Err(VaultGattError::Timeout));
+        self.failed = result.is_err();
+        result
+    }
+    async fn send_packet(&self, packet: &[u8]) -> Result<(), VaultGattError> {
+        self.check_lease()?;
+        let slot = self.endpoint.state.writer.lock().await;
+        let writer = slot.as_ref().filter(|w| !w.closed()).ok_or(VaultGattError::Unavailable)?;
+        if !(22..=writer.limit()).contains(&packet.len()) {
+            return Err(VaultGattError::InvalidPacket);
+        }
+        if !self.endpoint.state.allows(writer.address()).await {
+            return Err(VaultGattError::Unavailable);
+        }
+        self.check_lease()?;
+        tokio::time::timeout_at(self.lease.deadline, writer.send(packet))
+            .await
+            .map_err(|_| VaultGattError::Timeout)?
+            .map_err(|_| VaultGattError::Unavailable)?;
+        self.check_lease()
+    }
+    /// Reject expiry and replacement/disconnection of the reserved link.
+    pub fn check(&self) -> Result<(), VaultGattError> {
+        if self.failed {
+            return Err(VaultGattError::Unavailable);
+        }
+        self.check_lease()
+    }
+    fn check_lease(&self) -> Result<(), VaultGattError> {
+        self.lease.check(
+            self.endpoint.state.active.load(Ordering::SeqCst),
+            self.endpoint.state.epoch.load(Ordering::SeqCst),
+            tokio::time::Instant::now(),
+        )
+    }
+}
+
 impl Drop for VaultGatt {
     fn drop(&mut self) {
         self.state.active.store(false, Ordering::SeqCst);
@@ -114,21 +245,37 @@ impl Drop for VaultGatt {
 
 impl VaultGatt {
     /// Exclusively reserve a ready endpoint, discarding packets predating admission.
-    pub async fn begin(&self) -> Result<tokio::sync::OwnedMutexGuard<()>, VaultGattError> {
+    pub async fn begin(self: &Arc<Self>) -> Result<VaultTransaction, VaultGattError> {
         let guard = self.transaction.clone().try_lock_owned().map_err(|_| VaultGattError::Busy)?;
-        if !self.state.active.load(Ordering::SeqCst)
-            || self
-                .state
-                .writer
-                .lock()
-                .await
-                .as_ref()
-                .is_none_or(|w| w.is_closed().unwrap_or(true))
-        {
-            return Err(VaultGattError::Unavailable);
+        let lease = Lease {
+            epoch: self.state.epoch.load(Ordering::SeqCst),
+            deadline: tokio::time::Instant::now() + TRANSACTION_TIMEOUT,
+        };
+        let value_limit = self
+            .state
+            .writer
+            .lock()
+            .await
+            .as_ref()
+            .filter(|w| !w.closed())
+            .map(|w| w.limit())
+            .ok_or(VaultGattError::Unavailable)?;
+        let mut incoming = self.incoming.lock().await;
+        for _ in 0..PACKET_QUEUE_DEPTH {
+            if incoming.try_recv().is_err() {
+                break;
+            }
         }
-        while self.incoming.lock().await.try_recv().is_ok() {}
-        Ok(guard)
+        drop(incoming);
+        let transaction = VaultTransaction {
+            value_limit,
+            failed: false,
+            endpoint: self.clone(),
+            lease,
+            _guard: guard,
+        };
+        transaction.check()?;
+        Ok(transaction)
     }
     /// Construct within a Tokio runtime, using an address from root-owned enrollment.
     pub fn new(adapter: Adapter, address: Address) -> (Arc<Self>, Vec<Characteristic>) {
@@ -153,7 +300,7 @@ impl VaultGatt {
                     }
                     let mut slot = notify_state.writer.lock().await;
                     notify_state.epoch.fetch_add(1, Ordering::SeqCst);
-                    *slot = Some(writer);
+                    *slot = Some(Box::new(writer));
                     notify_state.active.store(true, Ordering::SeqCst);
                 }
             }
@@ -222,6 +369,123 @@ fn validate_write(offset: u16, prepare: bool, request: bool, mtu: u16, size: usi
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct TestSink {
+        packets: Arc<Mutex<Vec<Vec<u8>>>>,
+    }
+    type CapturedPackets = Arc<Mutex<Vec<Vec<u8>>>>;
+    async fn ready_endpoint() -> (Arc<VaultGatt>, Vec<Characteristic>, CapturedPackets) {
+        let (endpoint, chars) = VaultGatt::build(Arc::new(AllowLink));
+        let packets = Arc::new(Mutex::new(Vec::new()));
+        *endpoint.state.writer.lock().await = Some(Box::new(TestSink { packets: packets.clone() }));
+        endpoint.state.active.store(true, Ordering::SeqCst);
+        (endpoint, chars, packets)
+    }
+    #[tokio::test]
+    async fn cancelling_receive_permanently_closes_transaction() {
+        let (endpoint, _chars, _) = ready_endpoint().await;
+        let mut transaction = endpoint.begin().await.unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(10), transaction.receive())
+                .await
+                .is_err()
+        );
+        assert!(transaction.send(&[1; 22]).await.is_err());
+    }
+    #[tokio::test]
+    async fn stalled_write_obeys_deadline_and_emits_nothing() {
+        let (endpoint, _chars, packets) = ready_endpoint().await;
+        let captured = packets.lock().await;
+        let mut transaction = endpoint.begin().await.unwrap();
+        transaction.lease.deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(10);
+        assert!(matches!(transaction.send(&[1; 22]).await, Err(VaultGattError::Timeout)));
+        assert!(captured.is_empty());
+    }
+    #[tokio::test]
+    async fn cancelling_stalled_write_prevents_retry() {
+        let (endpoint, _chars, packets) = ready_endpoint().await;
+        let captured = packets.lock().await;
+        let mut transaction = endpoint.begin().await.unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(10), transaction.send(&[1; 22]))
+                .await
+                .is_err()
+        );
+        drop(captured);
+        assert!(transaction.send(&[1; 22]).await.is_err());
+        assert!(packets.lock().await.is_empty());
+    }
+    #[tokio::test]
+    async fn receive_deadline_is_terminal_and_reservation_releases_on_drop() {
+        let (endpoint, _chars, _) = ready_endpoint().await;
+        endpoint.state.ingress(Address::default(), vec![1; 22]).await.unwrap();
+        let mut transaction = endpoint.begin().await.unwrap();
+        transaction.lease.deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(10);
+        assert!(matches!(transaction.receive().await, Err(VaultGattError::Timeout)));
+        assert!(matches!(endpoint.begin().await, Err(VaultGattError::Busy)));
+        drop(transaction);
+        assert!(endpoint.begin().await.is_ok());
+    }
+    #[tokio::test]
+    async fn idle_receive_observes_disconnect_without_waiting_for_deadline() {
+        let (endpoint, _chars, _) = ready_endpoint().await;
+        let mut transaction = endpoint.begin().await.unwrap();
+        let receive = async { tokio::time::timeout(std::time::Duration::from_millis(500), transaction.receive()).await };
+        let disconnect = async {
+            tokio::task::yield_now().await;
+            endpoint.state.invalidate().await;
+        };
+        let (result, ()) = tokio::join!(receive, disconnect);
+        assert!(matches!(result.unwrap(), Err(VaultGattError::Unavailable)));
+    }
+    #[tokio::test]
+    async fn receive_keeps_packet_boundary_and_rejects_replaced_link() {
+        let (endpoint, _chars, _) = ready_endpoint().await;
+        let mut transaction = endpoint.begin().await.unwrap();
+        endpoint.state.ingress(Address::default(), vec![1; 61]).await.unwrap();
+        assert_eq!(transaction.receive().await.unwrap(), vec![1; 61]);
+        endpoint.state.epoch.fetch_add(1, Ordering::SeqCst);
+        endpoint.state.ingress(Address::default(), vec![2; 61]).await.unwrap();
+        assert!(matches!(transaction.receive().await, Err(VaultGattError::Unavailable)));
+    }
+    #[async_trait]
+    impl NotifySink for TestSink {
+        fn address(&self) -> Address {
+            Address::default()
+        }
+        fn limit(&self) -> usize {
+            61
+        }
+        fn closed(&self) -> bool {
+            false
+        }
+        async fn send(&self, packet: &[u8]) -> std::io::Result<()> {
+            self.packets.lock().await.push(packet.to_vec());
+            Ok(())
+        }
+    }
+    #[tokio::test]
+    async fn transaction_sends_one_bounded_notification() {
+        let (endpoint, _chars, packets) = ready_endpoint().await;
+        let mut transaction = endpoint.begin().await.unwrap();
+        assert_eq!(transaction.value_limit(), 61);
+        transaction.send(&[1; 61]).await.unwrap();
+        assert_eq!(*packets.lock().await, vec![vec![1; 61]]);
+        assert!(matches!(transaction.send(&[1; 62]).await, Err(VaultGattError::InvalidPacket)));
+        assert!(transaction.send(&[1; 61]).await.is_err());
+        assert_eq!(packets.lock().await.len(), 1);
+    }
+    #[test]
+    fn lease_expires_without_extending_on_activity() {
+        let start = tokio::time::Instant::now();
+        let lease = Lease {
+            epoch: 7,
+            deadline: start + std::time::Duration::from_secs(60),
+        };
+        assert!(lease.check(true, 7, start).is_ok());
+        assert!(matches!(lease.check(true, 7, lease.deadline), Err(VaultGattError::Timeout)));
+        assert!(matches!(lease.check(true, 8, start), Err(VaultGattError::Unavailable)));
+        assert!(matches!(lease.check(false, 7, start), Err(VaultGattError::Unavailable)));
+    }
     // Journey: specs/journeys/JOURNEY-S-022-persistent-vault.md
     struct DelayedLink {
         entered: tokio::sync::Notify,

@@ -194,3 +194,18 @@ No runtime completion claimed by this document.
 - This is not yet a usable desktop transaction adapter: epoch-bound send/receive,
   deadline enforcement and daemon registration remain open, followed by actual
   enrollment, hardware consent, IPC and Bitwarden restart/recovery verification.
+
+## Desktop transaction checkpoint — October 22, 2026
+
+- `VaultTransaction` binds send/receive to its admitted connection generation and
+  a nonrenewable 60-second deadline. It serializes operations through an exclusive
+  reservation and exposes the negotiated packet size for shared BLE framing.
+- Radio-boundary tests cover packet delivery, replacement/disconnect rejection,
+  deadline expiry, stalled writes, cancellation of pending reads/writes, terminal
+  errors and reservation release. These tests use synthetic packets, not secrets.
+- Verification: all 15 focused adapter tests pass; `make test` passes 501 tests
+  with nine gated skips. Workspace Clippy and formatting pass. `make lint` still
+  fails the same three maintenance advisories, with no added suppressions.
+- The adapter is not registered in the running daemon. TLS exchange orchestration,
+  enrollment, phone approval coordination, root IPC and Bitwarden integration
+  remain open; this checkpoint does not prove live BLE or persistent vault unlock.

@@ -102,9 +102,14 @@ characteristics with acknowledged, authenticated-encrypted writes. Its ingress
 queue is bounded to 512 packets, peer checks time out after two seconds, and
 connection-generation changes reject a peer check that finishes after invalidation.
 Admission rejects unavailable or busy endpoints and discards old queued packets.
-This is an admission/ingress checkpoint only: the returned reservation is not an
-authenticated TLS session. Epoch-bound send/receive, transaction deadline handling,
-registration with the running daemon and live BLE verification remain open.
+The reservation now provides epoch-bound packet send/receive, a fixed 60-second
+deadline starting at admission, and the negotiated value limit. It is not an
+authenticated TLS session. Failed or cancelled I/O permanently closes that
+transaction; retries require a new reservation and a fresh TLS handshake. Idle
+receives check link closure every 100 ms. Queue draining at admission is bounded.
+The radio writer is the test seam; no TLS or hardware cryptography is mocked.
+Registration with the running daemon, TLS exchange orchestration and live BLE
+verification remain open.
 
 ## Application contract
 
