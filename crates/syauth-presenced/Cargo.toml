@@ -43,6 +43,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "syn
 # a later S-NNN row (e.g. S-005's `Reload`) does not break existing
 # `Challenge` callers.
 serde = { version = "1", features = ["derive"] }
+# Bounded public enrollment metadata; private keys stay in the secret backend.
+serde_json = "1"
 # CBOR encoder/decoder per SPEC §3 Decisions row "PAM ↔ daemon
 # transport" (ciborium chosen explicitly over `serde_cbor` in the
 # spec's §4.7 Dependencies).
@@ -96,6 +98,7 @@ notify = { version = "8", default-features = false }
 getrandom = "0.3"
 # S-022 vault requests never leave an owned wiping buffer.
 zeroize = "1"
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
 # S-006: hex render of the challenge nonce for the audit log line
 # (`{peer_id, nonce_hex, ...}`). The crate has zero transitive deps
 # beyond `core`, so the workspace closure stays tight.
@@ -105,6 +108,7 @@ hex = "0.4"
 time = { version = "0.3", features = ["formatting"] }
 
 [dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "aws_lc_rs"] }
 # Smoke test spawns the release binary and drives it through SIGTERM.
 tempfile = "3"
 # Sends SIGTERM via the same `nix` surface the daemon uses; the

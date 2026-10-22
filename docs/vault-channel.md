@@ -28,6 +28,21 @@ is not a runtime transport or enrollment mechanism. Runtime remains BLE-only.
 
 ## Cryptographic contract
 
+The verifier's `vault_enrollment::EnrollmentMetadata::load` reads only a bounded
+public JSON record from an absolute path with non-writable root-owned directory
+ancestors. It rejects symlinks, non-regular files, hardlinks, non-root ownership,
+group/other file permissions and files larger than 64 KiB. The version-one schema
+rejects unknown/duplicate fields and bounds each public certificate to 4096 bytes.
+It contains UID, account/host/enrollment/phone identity bindings, Bluetooth address
+and two public certificates. It does not establish consent merely by parsing.
+
+`prepare_tls` retrieves the existing host identity from the secret backend under
+`vault-tls-host:<host-identity-hex>` and builds the shared mandatory TLS policy.
+Missing, invalid or certificate-mismatched keys fail closed; no private key is
+stored in the JSON file or silently regenerated. Enrollment provisioning and
+durable secret-backend initialization are still open runtime requirements. This
+loader/API description is not a completed setup procedure.
+
 Use Rustls TLS 1.3 with the AWS-LC provider, restricted to X25519MLKEM768 and
 TLS_CHACHA20_POLY1305_SHA256. TLS authenticates the transcript and record sequence;
 do not implement a second hybrid combiner or derive encryption from signatures.

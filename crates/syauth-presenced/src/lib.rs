@@ -16,6 +16,7 @@ pub mod rpc;
 pub mod runtime;
 pub mod server;
 pub mod vault_authorization;
+pub mod vault_enrollment;
 pub mod vault_ipc;
 
 pub use audit::{AUDIT_FIELD_SEPARATOR, AUDIT_FSYNC_EVERY, AUDIT_LOG_FILE_MODE, AuditLog, AuditRecord};

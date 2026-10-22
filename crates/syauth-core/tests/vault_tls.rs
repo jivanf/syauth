@@ -12,6 +12,12 @@ fn configurations() -> (rustls::ClientConfig, rustls::ServerConfig) {
     (client, server)
 }
 
+#[test]
+fn server_configuration_rejects_empty_enrollment_roots() {
+    let (certificates, key) = identity("host.invalid");
+    assert!(server_config(rustls::RootCertStore::empty(), certificates, key).is_err());
+}
+
 fn connections(client: rustls::ClientConfig, server: rustls::ServerConfig) -> (rustls::Connection, rustls::Connection) {
     (
         rustls::ClientConnection::new(Arc::new(client), "host.invalid".try_into().unwrap())

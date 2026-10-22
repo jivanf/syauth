@@ -65,6 +65,18 @@ native cryptography and Android/JNA execution is verified separately on device.
 
 ## Device reproduction
 
+### DER ownership follow-up
+
+The shared TLS builders now wrap incoming `PrivateKeyDer` in `Zeroizing` before
+any fallible verifier/configuration builder step. `rustls-pki-types` provides
+explicit Zeroize support but its DER wrapper does not itself implement Drop
+wiping. A guarded clone goes directly to `with_single_cert`/`with_client_auth_cert`;
+Rustls 0.23.46's AWS-LC `load_private_key` wraps that consumed clone in Zeroizing.
+The root metadata loader transfers its wiping backend buffer into this path
+without logging it. The empty-root regression exercises the early failure branch;
+memory wiping is established by owner/drop-path inspection, not by reading freed
+memory in a test. No new handwritten unsafe code or FFI interface was introduced.
+
 `VaultSessionInteropTest` is opt-in and requires the synthetic Rust fixture:
 
 ```sh

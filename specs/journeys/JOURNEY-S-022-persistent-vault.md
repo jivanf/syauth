@@ -244,3 +244,24 @@ No runtime completion claimed by this document.
 - The running daemon and PAM socket were not changed. Listener registration,
   enrollment provisioning, cancellation propagation, transport wiring and
   Bitwarden native integration remain open.
+
+## Enrollment loader checkpoint — October 22, 2026
+
+- `crates/syauth-presenced/src/vault_enrollment.rs` loads bounded, strict public
+  metadata only through a root-owned, non-writable directory chain and a private
+  regular file. Tests reject symlinks, hardlinks, unsafe permissions, wrong owner,
+  FIFO blocking, oversized data, missing identities and unknown/duplicate fields.
+- The loader does not prove enrollment consent. `prepare_tls` requires an existing
+  secret-backend key matching the host certificate; no private-key file fallback
+  or automatic identity regeneration was added. Synthetic storage fixtures and
+  actual certificate/key validation test missing, invalid and mismatched keys.
+- Shared TLS builders now guard owned DER bytes with Zeroizing before early
+  configuration failures. The provider receives a separately wiped clone; this
+  is an ownership-path review, not a claim that tests inspect freed secret memory.
+- Verification: eight focused enrollment tests and 31 TLS/channel tests pass;
+  full workspace tests pass 533 cases with nine gated skips. Clippy/formatting
+  pass; `make lint` still fails the three known maintenance advisories. All four
+  Android native ABIs, debug/test APKs and JVM tests build/pass. No APK was installed
+  and no live phone or vault operation was performed for this checkpoint.
+- Provisioning, durable secret-backend initialization, service registration,
+  phone coordinator and Bitwarden/restart/recovery verification remain open.

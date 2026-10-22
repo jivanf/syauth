@@ -85,6 +85,17 @@ runtime requirements remain open, so V1/V2/V5 are not closed by framing tests.
 
 ## 7. Residual risks
 
+### Enrollment metadata checkpoint
+
+`vault_enrollment.rs` rejects unsafe file ownership, writable ancestors, symlinks,
+hardlinks, non-regular files and oversized or ambiguous public metadata. TLS setup
+requires an existing secret-backend key matching the host certificate and pinned
+phone roots; there is no private-key JSON field or file fallback. V2 remains open:
+root-owned bytes are not proof of user-confirmed enrollment, and provisioning,
+revocation/reload races and durable secret-backend initialization are unverified.
+The file guard tests use real filesystem objects; no root service installation
+or successful live enrollment is inferred from them.
+
 ### Local authorization checkpoint
 
 `crates/syauth-presenced/src/vault_authorization.rs` checks kernel Unix-socket

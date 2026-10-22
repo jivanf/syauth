@@ -37,13 +37,15 @@ pub fn server_config(
     certs: Vec<CertificateDer<'static>>,
     key: PrivateKeyDer<'static>,
 ) -> Result<rustls::ServerConfig, Error> {
+    // Keep early builder failures covered; AWS-LC wipes the clone it consumes.
+    let key = zeroize::Zeroizing::new(key);
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(roots.into(), provider().into())
         .build()
         .map_err(|_| Error::General("invalid enrolled client roots".into()))?;
     let mut config = rustls::ServerConfig::builder_with_provider(provider().into())
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_client_cert_verifier(verifier)
-        .with_single_cert(certs, key)?;
+        .with_single_cert(certs, key.clone_key())?;
     config.send_tls13_tickets = 0;
     config.alpn_protocols = vec![ALPN.to_vec()];
     Ok(config)
@@ -55,10 +57,11 @@ pub fn client_config(
     certs: Vec<CertificateDer<'static>>,
     key: PrivateKeyDer<'static>,
 ) -> Result<ClientConfig, Error> {
+    let key = zeroize::Zeroizing::new(key);
     let mut config = ClientConfig::builder_with_provider(provider().into())
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_root_certificates(roots)
-        .with_client_auth_cert(certs, key)?;
+        .with_client_auth_cert(certs, key.clone_key())?;
     config.resumption = rustls::client::Resumption::disabled();
     config.alpn_protocols = vec![ALPN.to_vec()];
     Ok(config)
