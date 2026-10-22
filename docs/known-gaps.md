@@ -32,7 +32,7 @@ _(none — all DEV-NNN rows are closed)_
 
 **Behavior:** Runtime and generator are pinned together to 0.32.2; UDL and authentication policy are unchanged. Native libraries and Kotlin bindings must be rebuilt together. The specification now records the approved version, closing the specification mismatch, not the S-022 integration or dependency-advisory gate.
 
-**Source / commit:** `crates/syauth-mobile/Cargo.toml`; the commit introducing this row, retrievable with `git log -1 --format=%H -- docs/known-gaps.md` at this checkpoint.
+**Source / commit:** `crates/syauth-mobile/Cargo.toml`; `e4e6a38512e6deaf00e8d3aeddd4aab3f1ddbdf0` introduces this approved specification and dependency migration.
 
 **Closure condition:** Specification updated to the approved version (done). Build, device verification, and unresolved maintenance advisories are recorded separately in the FFI audit; no advisory exceptions are authorized by this row.
 
