@@ -180,3 +180,17 @@ No runtime completion claimed by this document.
 - This checkpoint is source/build verified, not installed or radio verified.
   Enrolled-coordinator wiring and desktop GATT registration remain open. Do not
   treat mock-radio tests as evidence of persistent Bitwarden unlock.
+
+## Desktop ingress checkpoint — October 22, 2026
+
+- `crates/syauth-transport/src/vault_gatt.rs` constructs the independent vault
+  characteristics, validates write metadata, bounds incoming packets and peer
+  checks, and rejects unavailable/busy admission.
+- Regression tests reproduce rejection of a packet when its peer check completes
+  after connection invalidation, queue exhaustion and owner destruction.
+- Seven focused ingress/admission tests and the full `make test` suite pass.
+  Workspace Clippy and formatting pass; `make lint` still fails the three
+  documented maintenance advisories without new suppressions.
+- This is not yet a usable desktop transaction adapter: epoch-bound send/receive,
+  deadline enforcement and daemon registration remain open, followed by actual
+  enrollment, hardware consent, IPC and Bitwarden restart/recovery verification.

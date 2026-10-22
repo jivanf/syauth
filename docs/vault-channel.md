@@ -97,6 +97,15 @@ Without an attached enrolled coordinator, the vault channel stays disabled.
 The coordinator and desktop characteristic handler are still S-022 integration
 work; this API does not by itself enable persistent unlock.
 
+The desktop `syauth-transport::vault_gatt` endpoint now constructs the two
+characteristics with acknowledged, authenticated-encrypted writes. Its ingress
+queue is bounded to 512 packets, peer checks time out after two seconds, and
+connection-generation changes reject a peer check that finishes after invalidation.
+Admission rejects unavailable or busy endpoints and discards old queued packets.
+This is an admission/ingress checkpoint only: the returned reservation is not an
+authenticated TLS session. Epoch-bound send/receive, transaction deadline handling,
+registration with the running daemon and live BLE verification remain open.
+
 ## Application contract
 
 ### Canonical application records (S-022)

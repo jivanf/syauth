@@ -36,6 +36,7 @@ pub mod bluez_advertise;
 pub mod error;
 pub mod mock;
 pub mod peripheral;
+pub mod vault_gatt;
 
 use std::time::Duration;
 
