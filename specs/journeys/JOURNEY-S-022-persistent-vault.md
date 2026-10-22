@@ -99,12 +99,21 @@ No runtime completion claimed by this document.
 
 ## Verification checkpoint — October 22, 2026
 
-- 16 hybrid-policy/handshake tests pass; workspace Rust tests pass.
+- 23 hybrid-policy/channel tests and 12 canonical-record tests pass at the
+  hardware round-trip checkpoint; focused core Clippy passes.
 - Clippy with warnings denied and formatting checks pass. `make lint` remains
-  blocked by four unmaintained-dependency advisories; see `docs/security.md`.
+  blocked by three unmaintained-dependency advisories; see `docs/security.md`.
 - Android ARM64 native cross-build and debug/test APK builds succeed.
 - `VaultKeyStore.kt` creates a hardware-verified StrongBox AES key with per-use
   authentication. `VaultHardwareCapabilityTest.kt` proves nonexportability and
   unauthenticated-use denial on Pixel 7a, Android API 36. No real vault secrets.
-- Authenticated AES round trip, enrollment provisioning, BLE stream adapter,
+- The opt-in `VaultBiometricRoundTripTest` passed on the real phone with four
+  user fingerprint approvals: synthetic encryption, successful decryption,
+  rejection of altered binding data, and rejection of altered ciphertext.
+  The disposable hardware key is deleted in test cleanup. Four hardware
+  capability tests also pass. No Bitwarden secrets were used.
+- Canonical request records bind UID, account, host and enrollment. The shared
+  channel enforces one incoming/outgoing record and closes on receive/send
+  errors. Transport resource limits and production adapters remain unverified.
+- Enrollment provisioning, BLE stream adapter,
   verifier IPC, Bitwarden changes, restart and recovery tests are still open.

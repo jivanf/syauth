@@ -58,11 +58,106 @@ fn roots(cert: &CertificateDer<'static>) -> rustls::RootCertStore {
     roots
 }
 
+fn authenticated_pair() -> (rustls::Connection, rustls::Connection) {
+    let (client, server) = configurations();
+    let (mut client, mut server) = connections(client, server);
+    handshake(&mut client, &mut server).unwrap();
+    (client, server)
+}
+
+fn vault_record() -> zeroize::Zeroizing<Vec<u8>> {
+    syauth_core::vault_protocol::encode_message(
+        1,
+        &[1; 32],
+        &syauth_core::vault_protocol::binding_bytes(1, &[2; 32], &[3; 32], &[4; 32]),
+        &[5; 32],
+    )
+    .unwrap()
+}
+
+#[test]
+fn channel_allows_only_one_outgoing_application_record() {
+    let (client, _) = authenticated_pair();
+    let mut channel = syauth_core::vault_channel::VaultChannel::new(client);
+    channel.send(&vault_record()).unwrap();
+    assert!(channel.send(&vault_record()).is_err());
+}
+
+#[test]
+fn channel_allows_only_one_incoming_application_record() {
+    use std::io::Write;
+    let (mut client, server) = authenticated_pair();
+    let mut channel = syauth_core::vault_channel::VaultChannel::new(server);
+    for iteration in 0..2 {
+        client.writer().write_all(&vault_record()).unwrap();
+        let mut wire = Vec::new();
+        client.write_tls(&mut wire).unwrap();
+        let result = channel.receive(&wire);
+        if iteration == 0 {
+            assert!(result.unwrap().is_some());
+        } else {
+            assert!(result.is_err());
+        }
+    }
+}
+
 #[test]
 fn only_hybrid_key_exchange_is_offered() {
     let provider = syauth_core::vault_tls::provider();
     assert_eq!(provider.kx_groups.len(), 1);
     assert_eq!(provider.kx_groups[0].name(), NamedGroup::X25519MLKEM768);
+}
+
+#[test]
+fn channel_cannot_send_plaintext_before_mutual_authentication() {
+    let (client, server) = configurations();
+    let (client, _) = connections(client, server);
+    let mut channel = syauth_core::vault_channel::VaultChannel::new(client);
+    assert!(channel.send(b"must not reach peer").is_err());
+}
+
+#[test]
+fn channel_releases_only_a_complete_authenticated_record() {
+    use std::io::Write;
+    let (client, server) = configurations();
+    let (mut client, mut server) = connections(client, server);
+    handshake(&mut client, &mut server).unwrap();
+    let record = syauth_core::vault_protocol::encode_message(
+        1,
+        &[1; 32],
+        &syauth_core::vault_protocol::binding_bytes(1, &[2; 32], &[3; 32], &[4; 32]),
+        &[5; 32],
+    )
+    .unwrap();
+    client.writer().write_all(&record).unwrap();
+    let mut wire = Vec::new();
+    client.write_tls(&mut wire).unwrap();
+    let mut channel = syauth_core::vault_channel::VaultChannel::new(server);
+    assert!(channel.receive(&wire[..wire.len() - 1]).unwrap().is_none());
+    assert_eq!(&*channel.receive(&wire[wire.len() - 1..]).unwrap().unwrap(), &*record);
+}
+
+#[test]
+fn channel_sends_a_real_encrypted_record_after_handshake() {
+    use std::io::Read;
+    let (client, server) = configurations();
+    let (mut client, mut server) = connections(client, server);
+    handshake(&mut client, &mut server).unwrap();
+    let record = syauth_core::vault_protocol::encode_message(
+        1,
+        &[1; 32],
+        &syauth_core::vault_protocol::binding_bytes(1, &[2; 32], &[3; 32], &[4; 32]),
+        &[5; 32],
+    )
+    .unwrap();
+    let mut channel = syauth_core::vault_channel::VaultChannel::new(client);
+    channel.send(&record).unwrap();
+    let wire = channel.take_outgoing().unwrap();
+    server.read_tls(&mut wire.as_slice()).unwrap();
+    server.process_new_packets().unwrap();
+    let mut received = vec![0; record.len()];
+    server.reader().read_exact(&mut received).unwrap();
+    assert_eq!(received, *record);
 }
 
 #[test]
@@ -229,4 +324,26 @@ fn anonymous_peer_cannot_pass_application_gate() {
     let (mut client, mut server) = connections(client, server);
     handshake(&mut client, &mut server).unwrap();
     assert!(syauth_core::vault_tls::require_authenticated_channel(&server).is_err());
+}
+
+#[test]
+fn invalid_application_record_permanently_closes_channel() {
+    let (client, _) = authenticated_pair();
+    let mut channel = syauth_core::vault_channel::VaultChannel::new(client);
+    assert!(channel.send(b"invalid").is_err());
+    assert!(channel.send(&vault_record()).is_err());
+    assert!(channel.take_outgoing().is_err());
+}
+
+#[test]
+fn malformed_received_record_permanently_closes_channel() {
+    use std::io::Write;
+    let (mut client, server) = authenticated_pair();
+    let mut channel = syauth_core::vault_channel::VaultChannel::new(server);
+    client.writer().write_all(&[0; 151]).unwrap();
+    let mut wire = Vec::new();
+    client.write_tls(&mut wire).unwrap();
+    assert!(channel.receive(&wire).is_err());
+    assert!(channel.send(&vault_record()).is_err());
+    assert!(channel.take_outgoing().is_err());
 }

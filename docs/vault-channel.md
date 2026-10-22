@@ -49,6 +49,29 @@ are established; application secrets are never sent before authentication.
 
 ## Application contract
 
+### Canonical application records (S-022)
+
+All integers are unsigned big-endian. The authenticated associated data for
+the hardware AES blob is exactly `SYVBND01` (8 ASCII bytes), local UID (4),
+SHA-256 of the Bitwarden account identifier (32), enrolled host identity (32),
+and random enrollment identifier (32): 108 bytes. No variable-length strings,
+delimiter concatenation or JSON reserialization is permitted in this binding.
+The desktop verifier obtains UID from the socket credentials and checks the
+host/enrollment against its root-owned configuration. The phone checks the
+same binding against the explicitly enrolled peer before prompting.
+
+One encrypted TLS application record contains `SYVMSG01` (8), kind (1), fresh
+request identifier (32), the binding (108), payload length (2), then payload.
+Kinds are wrap request (1), unwrap request (2), wrapped response (3), unwrapped
+response (4), and rejection (5). Key payloads are exactly 32 or 64 bytes.
+Blob payloads are a 12-byte nonce followed by the AES-GCM ciphertext and 16-byte
+tag (60 or 92 bytes total). Rejections have no payload. Reject unknown kinds,
+trailing data, length mismatches and an all-zero request/enrollment identifier.
+Responses must match the request identifier, binding, and expected response
+kind. A response is consumed at most once within its originating TLS session.
+The request identifier is not part of the stored blob binding, allowing the
+same encrypted enrollment to be opened by later independently approved requests.
+
 One fresh session per enrollment/unlock. Bind operation, account identifier,
 host identity, enrollment identifier, and unpredictable request identifier to
 the encrypted request and response. Bind stored ciphertext to the same account,

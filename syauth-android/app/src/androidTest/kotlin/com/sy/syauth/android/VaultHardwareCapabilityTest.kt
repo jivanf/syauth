@@ -21,6 +21,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class VaultHardwareCapabilityTest {
     @Test(expected = IllegalArgumentException::class)
+    fun decryptionRejectsInvalidNonceLength() {
+        VaultKeyStore().prepareDecrypt("syauth.vault.test.absent", ByteArray(11))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun encryptionRejectsUnrelatedKeyNamespace() {
+        VaultKeyStore().prepareEncrypt("unrelated.test.key")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun unrelatedKeyNamespaceIsRejected() {
         VaultKeyStore().create("unrelated.test.key")
     }

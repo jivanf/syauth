@@ -6,11 +6,34 @@ import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
+import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
 
 /** S-022 key custody. Returned SecretKey objects are handles, never key bytes. */
 class VaultKeyStore {
+    /** Re-open a blob operation; authentication is required again, even after encryption. */
+    fun prepareDecrypt(alias: String, nonce: ByteArray): Cipher {
+        require(nonce.size == GCM_NONCE_BYTES) { "Invalid vault nonce length" }
+        return Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.DECRYPT_MODE, load(alias), GCMParameterSpec(GCM_TAG_BITS, nonce))
+        }
+    }
+
+    /** The returned operation must be authorized by BiometricPrompt's CryptoObject. */
+    fun prepareEncrypt(alias: String): Cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+        init(Cipher.ENCRYPT_MODE, load(alias))
+    }
+
+    private fun load(alias: String): SecretKey {
+        require(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { "Vault keys require Android 12+" }
+        require(alias.matches(Regex("syauth\\.vault\\.[A-Za-z0-9._-]{1,128}"))) { "Invalid vault key alias" }
+        val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
+        return (store.getKey(alias, null) as? SecretKey
+            ?: error("Vault enrollment key unavailable")).also { verify(it) }
+    }
+
     /** Create a fresh per-use biometric AES key; never overwrite an existing alias. */
     fun create(alias: String): SecretKey {
         require(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { "Vault keys require Android 12+" }
@@ -58,5 +81,7 @@ class VaultKeyStore {
     private companion object {
         const val PROVIDER = "AndroidKeyStore"
         const val KEY_BITS = 256
+        const val GCM_NONCE_BYTES = 12
+        const val GCM_TAG_BITS = 128
     }
 }
