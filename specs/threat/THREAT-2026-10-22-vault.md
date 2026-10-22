@@ -37,7 +37,8 @@ and persisted storage. After legitimate decryption desktop malware may steal key
 3. Pairing MitM: explicit LESC/OOB and authenticated enrollment; unverified for TLS.
 4. Rogue bonding: no automatic enrollment or trust-on-first-use; unverified.
 5. PAM misconfiguration: unchanged; password fallback must remain available.
-6. Phone theft: hardware AES authentication per operation; unverified on device.
+6. Phone theft: hardware AES authentication per operation; verified with synthetic
+   data and real fingerprints on device, not yet connected to vault enrollment.
 7. Root extraction: hardware key nonexportable; unlocked desktop keys remain exposed.
 8. Denial of unlock: preserve conventional unlock; bound protocol resource use.
 9. Tracking: retain existing rotating advertisements; traffic timing remains visible.
@@ -70,6 +71,17 @@ remain open pending BLE/IPC integration, enrollment and biometric success tests.
 Stressors: phone loss, reboot, key invalidation, new biometric enrollment, BLE off,
 radio loss, fragmentation, malicious sizes, concurrent requests, replay, clock
 skew, certificate expiration, dependency updates and interrupted enrollment.
+
+The BLE-fragment checkpoint adds bounded 61–512 byte values, 16-byte transaction
+tokens, independent directional sequences, 64 KiB/4096-packet budgets and a fixed
+60-second deadline. Ten packet tests pass under Miri, and the packaged phone
+native implementation passes a framed TLS exchange through an ADB test bridge.
+OPEN is untrusted routing, never consent; only TLS-authenticated, locally bound
+requests may trigger hardware operations. CANCEL can deny service but cannot
+approve or release secrets. The existing bond-derived public-input value is
+not used as a confidentiality or fragment-authentication key. GATT callbacks
+must still enforce enrolled-link selection and propagate disconnects; these
+runtime requirements remain open, so V1/V2/V5 are not closed by framing tests.
 
 ## 7. Residual risks
 

@@ -106,3 +106,17 @@ dictionary VaultRequest {
   bytes binding;
   bytes payload;
 };
+
+// S-022 production BLE packet boundary, including fixed transaction deadline.
+interface VaultBleSession {
+  [Throws=MobileError]
+  constructor(bytes host_certificate, bytes phone_certificate, bytes phone_key, bytes opening, u32 value_limit);
+  [Throws=MobileError]
+  sequence<bytes> take_outgoing();
+  [Throws=MobileError]
+  VaultRequest? receive(bytes packet);
+  [Throws=MobileError]
+  void respond(bytes payload);
+  [Throws=MobileError]
+  bytes cancel();
+};

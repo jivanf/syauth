@@ -93,6 +93,8 @@ Tests: `crates/syauth-core/tests/vault_tls.rs`.
 Android native session: `crates/syauth-mobile/src/vault.rs`,
 `crates/syauth-mobile/src/mobile.udl`.
 Boundary audit: `specs/audits/FFI-2026-10-22-vault-session.md`.
+BLE framing: `crates/syauth-core/src/vault_ble.rs`,
+`crates/syauth-mobile/src/vault_ble.rs`, `crates/syauth-core/tests/vault_ble.rs`.
 Hardware, IPC, BLE adapter and Bitwarden integration remain S-022 work, not shipped.
 
 ## Traceability
@@ -142,3 +144,21 @@ No runtime completion claimed by this document.
   a real enrollment, or a Bitwarden secret. It does not close the runtime gates.
 - Clippy and formatting pass. `make lint` still fails on the same three
   maintenance advisories, without new suppressions.
+
+## BLE framing checkpoint — October 22, 2026
+
+- Full workspace: 486 passed, nine ignored. Clippy and formatting pass;
+  `make lint` still fails only the three known maintenance advisories.
+- The packet contract is pinned in `docs/vault-channel.md`, including separate
+  characteristic UUIDs, OPEN/DATA/CANCEL, negotiated size limits and sequences.
+- Ten packet-level tests pass natively and under Miri, including malformed
+  fields, token substitution, replay, budgets and cancellation. A separate
+  injected-expiry unit test verifies rejection after the fixed deadline.
+- Eight mobile-session tests pass, including an actual mutually authenticated
+  TLS request/response carried through the new minimum-size packet stream.
+- Android native libraries for all four ABIs, generated Kotlin, APKs and JVM
+  tests build. Pixel 7a passes the updated BLE-framed native interop test and
+  five smoke tests, using synthetic material through ADB, not a real BLE link.
+- No production radio or root verifier configuration was changed. Registering
+  the new characteristics, serialized GATT delivery, enrollment provisioning,
+  system IPC and Bitwarden restart/Firefox/recovery verification remain open.

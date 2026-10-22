@@ -59,6 +59,32 @@ connection; retry requires a new handshake. The wrapper wipes its own buffered
 plaintext on closure, not every copy internal to TLS or the JVM. Adapters must
 also enforce the operation deadline and discard queued fragments on closure.
 
+### BLE packet contract
+
+The existing per-bond service retains its PAM characteristics. S-022 adds
+desktop-to-phone notify `d433ae60-2d71-4a89-b060-b5b5e355a201` and phone-to-desktop
+write-with-response `d433ae60-2d71-4a89-b060-b5b5e355a202`. No vault bytes enter
+the PAM characteristics. Negotiate ATT MTU 64 or greater before enabling this
+channel; each attribute value is at most `min(MTU - 3, 512)` bytes.
+
+Each value is version (1 byte, value 1), kind (1), a fresh random nonzero
+transaction token (16), and sequence (4, big-endian), followed by payload.
+The header is 22 bytes. OPEN kind 0 has sequence 0 and no payload; it is sent
+only by the desktop after a local authorized request. DATA kind 1 carries
+nonempty TLS bytes. CANCEL kind 2 has no payload. Each direction has a separate
+DATA sequence starting at 0; CANCEL uses the next sequence in that direction.
+Reject wrong token, duplicate, missing/reordered sequence, unknown version/kind,
+oversized value, or more than 4096 DATA packets / 64 KiB TLS bytes per direction.
+Do not replace an active transaction in response to a second OPEN.
+
+Fragments are untrusted routing data, not a second authentication protocol:
+TLS supplies transcript and record authentication. OPEN never prompts for
+biometrics or releases secrets; only a complete mutually authenticated request
+matching local enrollment may do so. A forged CANCEL can cause denial of service,
+not approval. BLE delivery must still require the enrolled bonded link. The
+60-second transaction deadline starts at OPEN and is not extended by fragments.
+Disconnect, timeout, cancel and any parse error destroy the stream and TLS state.
+
 ## Application contract
 
 ### Canonical application records (S-022)

@@ -10,7 +10,7 @@ const MAX_IDENTITY_BYTES: usize = 4096;
 /// Fixed service name within explicitly pinned host certificates, never DNS.
 pub const VAULT_SERVER_NAME: &str = "syauth-vault.invalid";
 
-fn failure() -> MobileError {
+pub(crate) fn failure() -> MobileError {
     MobileError::VerifyFailed {
         reason: "vault session rejected".into(),
     }

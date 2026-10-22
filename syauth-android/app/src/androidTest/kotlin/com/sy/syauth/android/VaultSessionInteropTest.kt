@@ -11,7 +11,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.syauth_mobile.MobileException
-import uniffi.syauth_mobile.VaultSession
+import uniffi.syauth_mobile.VaultBleSession
 
 /** Opt-in disposable identities from the loopback Rust example, never real enrollment. */
 @RunWith(AndroidJUnit4::class)
@@ -32,35 +32,39 @@ class VaultSessionInteropTest {
             val host = readFrame()
             val phone = readFrame()
             val key = readFrame()
-            val session = try { VaultSession(host, phone, key) } finally { key.fill(0) }
+            val opening = readFrame()
+            val session = try { VaultBleSession(host, phone, key, opening, 61u) } finally { key.fill(0) }
+            fun sendPackets(packets: List<ByteArray>) {
+                output.writeInt(packets.size)
+                for (packet in packets) { output.writeInt(packet.size); output.write(packet) }
+                output.flush()
+            }
             session.use {
-                assertFalse(session.isReady())
                 repeat(16) {
                     val outgoing = session.takeOutgoing()
                     require(outgoing.isNotEmpty())
-                    output.writeInt(outgoing.size)
-                    output.write(outgoing)
-                    output.flush()
-                    val wire = readFrame()
+                    sendPackets(outgoing)
+                    val count = input.readInt()
+                    require(count in 0..4096)
                     var completed = false
-                    for (chunk in wire.toList().chunked(19)) {
-                        val request = session.receive(chunk.toByteArray()) ?: continue
-                        assertTrue(session.isReady())
+                    repeat(count) {
+                        val packet = readFrame()
+                        require(packet.size <= 61)
+                        val request = session.receive(packet)
+                        if (request != null) {
                         assertEquals(1.toUByte(), request.kind)
                         assertEquals(108, request.binding.size)
                         assertArrayEquals(ByteArray(32) { 5 }, request.payload)
                         request.payload.fill(0)
                         session.respond(ByteArray(60) { 6 })
                         completed = true
+                        }
                     }
                     if (completed) {
                         val response = session.takeOutgoing()
-                        output.writeInt(response.size)
-                        output.write(response)
-                        output.flush()
+                        sendPackets(response)
                         assertEquals(1, input.readUnsignedByte())
                         session.cancel()
-                        assertFalse(session.isReady())
                         try { session.respond(ByteArray(60)); fail("late response accepted") }
                         catch (_: MobileException.VerifyFailed) { }
                         return

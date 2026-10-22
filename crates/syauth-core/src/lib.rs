@@ -26,6 +26,7 @@ pub mod mac;
 pub mod replay;
 pub mod secrets;
 pub mod sign;
+pub mod vault_ble;
 pub mod vault_channel;
 pub mod vault_protocol;
 pub mod vault_tls;

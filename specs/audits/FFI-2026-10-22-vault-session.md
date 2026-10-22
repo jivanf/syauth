@@ -7,6 +7,14 @@ bindings and four Android native libraries. Existing free functions and the
 FrameSigner callback retain their prior audited signatures. No handwritten
 unsafe code, JNI calls, PAM symbols or C headers were introduced.
 
+The BLE checkpoint also exports `VaultBleSession`. It owns a `VaultSession`
+and a separately locked ordered stream. Every operation checks its non-renewable
+60-second deadline. Packet failure/cancellation drops the stream and cancels
+the inner TLS session. Lock order is always outer stream then inner session;
+no callbacks acquire them in reverse order. `take_outgoing` transfers a list
+of owned byte buffers through generated UniFFI list/bytes marshalling.
+`cancel` returns only a best-effort routing packet, never a vault response.
+
 | Boundary | Ownership and failure behavior |
 | --- | --- |
 | Constructor | DER certificates and a transport-only PKCS#8 key arrive in length-bearing owned buffers. Inputs are bounded to 4096 bytes each. Early errors wipe the Rust key buffer; successful transfer uses AWS-LC's zeroizing key loader. Hardware AES keys never cross FFI. |
@@ -72,3 +80,10 @@ enrollment mechanism. The Android test uses a local Unix socket through ADB;
 the application does not acquire Internet permission. The fixture exits after
 one verified response. Rebuild native libraries and generated Kotlin together
 before building/installing the APK and instrumentation APK.
+
+The updated fixture exercises `VaultBleSession` using 61-byte attribute values,
+the minimum allowed negotiated MTU minus ATT overhead. Ten packet tests pass
+under Miri. The real Pixel 7a passes the BLE-framed native handshake/response
+test plus five existing binding smoke tests. These packets travel through ADB
+for this check; no Bluetooth-radio success is claimed. Actual GATT registration,
+serialized writes/subscriptions and disconnect callbacks remain S-022 gates.

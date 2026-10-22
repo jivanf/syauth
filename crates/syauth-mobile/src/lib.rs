@@ -60,6 +60,9 @@ pub mod implementation;
 /// Single-use hybrid vault connection for Android.
 pub mod vault;
 pub use vault::{VaultRequest, VaultSession};
+/// BLE packet transport for the single-use vault session.
+pub mod vault_ble;
+pub use vault_ble::VaultBleSession;
 
 pub use implementation::{
     ED25519_SECRET_KEY_LEN, ED25519_SIGNATURE_LEN, FrameSigner, HKDF_INFO_OOB_V1, HKDF_INFO_SESSION_V1, INVITE_PUBKEY_LEN,
