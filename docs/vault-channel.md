@@ -1,0 +1,73 @@
+# S-022: persistent vault channel
+
+Status: implementation in progress, not installed. This is an additive channel;
+the existing version-1 PAM frames must never carry vault secrets. In particular,
+`bond_key_from_pubkeys` derives its output from public inputs and is not an
+acceptable confidentiality key for this feature.
+
+Verification commands for the implemented prerequisites:
+
+```sh
+cargo test -p syauth-core --test vault_tls
+make test
+make lint
+ANDROID_NDK_HOME=/opt/android-sdk/ndk/26.3.11579264 cargo ndk -t arm64-v8a build -p syauth-mobile --release
+```
+
+The NDK path above is specific to the original host; select the installed NDK
+on another computer. On an explicitly authorized Android device, build/install
+the debug app and instrumentation APK, then run only
+`com.sy.syauth.android.VaultHardwareCapabilityTest` with AndroidJUnitRunner.
+This creates disposable keys, never enrolls a vault, and deletes test aliases.
+See `security.md` for the current failing dependency gate. Do not bypass it.
+
+## Cryptographic contract
+
+Use Rustls TLS 1.3 with the AWS-LC provider, restricted to X25519MLKEM768 and
+TLS_CHACHA20_POLY1305_SHA256. TLS authenticates the transcript and record sequence;
+do not implement a second hybrid combiner or derive encryption from signatures.
+Require mutual certificate authentication to explicitly enrolled trust anchors.
+Never load public Web PKI roots or accept an arbitrary self-signed certificate.
+No TLS 1.2, classical-only fallback, session resumption, tickets, or early data.
+ALPN is `syauth-vault/1`. Check negotiation before application data is accepted.
+TLS connection success is not biometric approval and must not authorize unlock.
+
+TLS identity provisioning must bind both certificate identities to the existing
+explicitly confirmed peer identities. A transport identity does not replace the
+hardware-protected vault key. Enrollment and key custody are S-022 acceptance
+gates; the channel configuration alone is not a usable unlock implementation.
+
+## Transport contract
+
+TLS operates on an ordered byte stream carried over BLE, not an Internet socket.
+Retain desktop-peripheral/phone-central roles and authenticated BLE pairing.
+The BLE adapter must bound reassembly memory, reject reordered/duplicate fragments,
+and discard an entire connection on timeout or disconnect. Pin characteristic
+UUIDs and fragment fields before wiring the adapter; do not reuse a PAM payload
+parser for TLS bytes. TLS handshake records are public until its encryption keys
+are established; application secrets are never sent before authentication.
+
+## Application contract
+
+One fresh session per enrollment/unlock. Bind operation, account identifier,
+host identity, enrollment identifier, and unpredictable request identifier to
+the encrypted request and response. Bind stored ciphertext to the same account,
+host and enrollment via authenticated associated data. Authorize the local UID
+using operating-system peer credentials, never a UID supplied in a message.
+Reject responses for any other request or connection. Cancel, timeout, revocation
+and Bluetooth disconnect wipe transient material and release nothing.
+
+Persist only encrypted vault material. Android Keystore AES-256-GCM operations
+must require fresh strong biometrics via a CryptoObject; verify hardware security
+level. Software ML-KEM session keys do not imply software custody of the persistent
+AES key. No master password is stored or transmitted. Preserve password recovery.
+
+## References
+
+- https://docs.rs/rustls/0.23.46/rustls/crypto/aws_lc_rs/kx_group/static.X25519MLKEM768.html
+- https://github.com/rustls/rustls/releases/tag/v%2F0.23.46
+- https://csrc.nist.gov/pubs/fips/203/final
+- https://developer.android.com/privacy-and-security/keystore
+
+Ed25519 authentication remains classical; this is not a claim of complete
+post-quantum authentication or protection from compromised endpoints.

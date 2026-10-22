@@ -26,6 +26,7 @@ pub mod mac;
 pub mod replay;
 pub mod secrets;
 pub mod sign;
+pub mod vault_tls;
 
 pub use bond::{
     BOND_DIR_MODE, BOND_FILE_MODE, BOND_HKDF_INFO_V1, BOND_KEY_DERIVED_BYTES, BOND_SCHEMA_VERSION_LATEST, Bond, BondError, BondStatus,

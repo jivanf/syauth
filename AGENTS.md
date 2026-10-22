@@ -396,6 +396,12 @@ make bench                   # Performance benchmarks
 
 ## Commands
 
+S-022 vault-channel policy tests: `cargo test -p syauth-core --test vault_tls`.
+The Android `VaultHardwareCapabilityTest` uses disposable StrongBox keys only;
+run it on an explicitly authorized device. A passing capability probe is not
+evidence that persistent Bitwarden unlock is integrated. Keep S-022 open until
+its live enrollment, restart and recovery gates pass.
+
 ```bash
 # Quality
 make lint              # Clippy + fmt check + audit

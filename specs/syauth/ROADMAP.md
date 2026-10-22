@@ -1020,6 +1020,27 @@ The method is a hidden API since API 1 and remains hidden in API 34. `Reflection
 
 ---
 
+## Step S-022: Phone-protected persistent Bitwarden unlock
+
+User-authorized extension, October 22, 2026. Keep this item open until live
+restart, Firefox, revocation, and recovery tests pass. Existing PAM authentication
+remains separate; no raw vault key persistence is permitted.
+
+- [ ] Shared TLS 1.3 channel: mandatory X25519MLKEM768, ChaCha20-Poly1305,
+  mutual peer authentication, no resumption/early data, negative handshake tests.
+- [ ] Bounded BLE fragmentation, disconnect/timeout/replay tests.
+- [ ] Hardware-backed Android AES key with per-operation biometric authorization;
+  verify security level and reject software-only storage.
+- [ ] Account/host/enrollment-bound encrypted blobs and recipient-bound responses.
+- [ ] Root verifier IPC, revocation, concurrent-request isolation.
+- [ ] Bitwarden native integration, private source, package and recovery guidance.
+- [ ] Device installation; desktop restart/reboot, Firefox, denial, Bluetooth
+  toggling and replacement-phone tests. No completion from mock tests alone.
+
+Journey: [S-022](../journeys/JOURNEY-S-022-persistent-vault.md).
+Threat model: [October 22](../threat/THREAT-2026-10-22-vault.md).
+Protocol: [vault channel](../../docs/vault-channel.md).
+
 ## Dependency graph
 
 ```

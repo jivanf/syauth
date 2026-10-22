@@ -1,0 +1,110 @@
+# JOURNEY-S-022: phone-protected persistent vault unlock
+
+## Roadmap Link
+
+[S-022](../syauth/ROADMAP.md#step-s-022-phone-protected-persistent-bitwarden-unlock).
+
+## 1. Journey
+
+After restarting my desktop, I want to unlock Bitwarden with my phone fingerprint
+without persisting an unprotected vault key or losing password recovery.
+
+## 2. CJM
+
+### Phase 1: Enroll
+
+Intent: enable persistent biometric unlock from a conventionally unlocked vault.
+Actions: confirm paired identities, approve enrollment and verify hardware key.
+Risks: substituted recipient, software-only key, interrupted write.
+Success: only a bound ciphertext persists; repeat enrollment is explicit.
+
+### Phase 2: Unlock after restart
+
+Intent: unlock desktop and Firefox with one phone approval.
+Actions: request unlock, inspect host/account prompt, authenticate fingerprint.
+Risks: phone offline, stale response, replay, downgraded handshake.
+Success: fresh authenticated channel and hardware decryption; activity closes
+only after a definitive result; no plaintext survives cancellation.
+
+### Phase 3: Recover
+
+Intent: regain access after phone loss.
+Actions: conventional unlock, revoke old enrollment, enroll replacement phone.
+Risks: unavailable second factor, circular recovery secret, old blob still usable.
+Success: old phone cannot unlock; new hardware key works after restart.
+
+### Friction and Opportunity
+
+| Friction | Phase | Opportunity |
+|---|---|---|
+| Repeated master-password entry | Unlock | Phone-protected persistence |
+| Hidden pending approval | Unlock | Foreground prompt and definitive result |
+| Lost phone | Recovery | Independent password and 2FA recovery |
+
+### North Star Summary
+
+Fresh biometric consent unlocks after restart; intercepted traffic and a copied
+desktop blob do not suffice. Conventional access remains independently available.
+
+## 3. UX Implementation and Assessment
+
+All gates remain open until implementation and actual verification.
+
+| Assessment | Acceptance gate |
+|---|---|
+| Time to First Value | Record enrollment and unlock behavior on device |
+| Onboarding Clarity | State hardware verification and recovery requirements |
+| Production-Ready Defaults | No weaker key storage or protocol fallback |
+| Golden Path Quality | Desktop restart and Firefox succeed |
+| Decision Load | No crypto choices in normal unlock |
+| Progressive Complexity | Enrollment separate from everyday unlock |
+| Error Quality | Distinguish offline, denial and invalidated enrollment |
+| Failure Safety | Preserve password and independent 2FA recovery |
+| Runtime Transparency | Prompt identifies host/account and closes on completion |
+| Debuggability | Secret-free request outcomes |
+| Cross-Surface Consistency | Firefox uses desktop integration |
+| Workflow Consistency | Existing PAM remains separate |
+| Change Safety | No silent replacement of bonds or PAM configuration |
+| Experimentation Safety | Synthetic secrets before live enrollment |
+| Interaction Latency | Measure BLE transfer and biometric round trip |
+| Developer Feedback Speed | Focused tests and full Makefile gates |
+| Team Scale | Tracked source and setup instructions, never runtime keys |
+| System Scale | Bounded queues and reassembly |
+| Right Behavior by Default | Fresh authenticated channel per operation |
+| Anti-Bypass Design | Hardware CryptoObject, hybrid-only, authenticated peers |
+
+## 4. Tests
+
+- TC-01: Given enrolled peers, handshake negotiates TLS1.3/X25519MLKEM768/ChaCha.
+- TC-02: Given a classical-only peer, handshake fails without application data.
+- TC-03: Given an untrusted or absent peer certificate, handshake fails.
+- TC-04: Given modified/replayed TLS records, no plaintext is released.
+- TC-05: Given fragmented BLE, ordered bounded reassembly works; bad order fails.
+- TC-06: Given a cancelled/timed-out request, late approval releases nothing.
+- TC-07: Given copied desktop state, no unlock without hardware biometric approval.
+- TC-08: Given a different account/UID/host/session, the response is rejected.
+- TC-09: Given restart/reboot, desktop and Firefox unlock with fresh approval.
+- TC-10: Given revoked/lost phone, password recovery and new enrollment work.
+
+## Implementation
+
+Protocol: `docs/vault-channel.md`. Shared policy: `crates/syauth-core/src/vault_tls.rs`.
+Tests: `crates/syauth-core/tests/vault_tls.rs`.
+Hardware, IPC, BLE adapter and Bitwarden integration remain S-022 work, not shipped.
+
+## Traceability
+
+Threat model: `specs/threat/THREAT-2026-10-22-vault.md`.
+No runtime completion claimed by this document.
+
+## Verification checkpoint — October 22, 2026
+
+- 16 hybrid-policy/handshake tests pass; workspace Rust tests pass.
+- Clippy with warnings denied and formatting checks pass. `make lint` remains
+  blocked by four unmaintained-dependency advisories; see `docs/security.md`.
+- Android ARM64 native cross-build and debug/test APK builds succeed.
+- `VaultKeyStore.kt` creates a hardware-verified StrongBox AES key with per-use
+  authentication. `VaultHardwareCapabilityTest.kt` proves nonexportability and
+  unauthenticated-use denial on Pixel 7a, Android API 36. No real vault secrets.
+- Authenticated AES round trip, enrollment provisioning, BLE stream adapter,
+  verifier IPC, Bitwarden changes, restart and recovery tests are still open.
