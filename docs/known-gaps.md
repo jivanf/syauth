@@ -24,6 +24,20 @@ _(none — all DEV-NNN rows are closed)_
 
 ## Closed deviations
 
+### `DEV-005` — approved UniFFI specification migration (2026-10-22)
+
+**Original SPEC clause:** §3.3 (implementing §3.2 D3), line 136: "Shared `syauth-mobile` crate via UniFFI 0.29, mirroring prrr-mobile layout."
+
+**Authorization:** User replied "yes" to the proposal to upgrade UniFFI to 0.32.2 and migrate affected keyring dependencies. This authorizes dependency maintenance, not weaker cryptography or suppressed advisories.
+
+**Behavior:** Runtime and generator are pinned together to 0.32.2; UDL and authentication policy are unchanged. Native libraries and Kotlin bindings must be rebuilt together. The specification now records the approved version, closing the specification mismatch, not the S-022 integration or dependency-advisory gate.
+
+**Source / commit:** `crates/syauth-mobile/Cargo.toml`; the commit introducing this row, retrievable with `git log -1 --format=%H -- docs/known-gaps.md` at this checkpoint.
+
+**Closure condition:** Specification updated to the approved version (done). Build, device verification, and unresolved maintenance advisories are recorded separately in the FFI audit; no advisory exceptions are authorized by this row.
+
+---
+
 ### `DEV-003` — BLE role direction (closed 2026-05-17T20-28-32Z)
 
 **SPEC clause:** §3.2 D8 — "The **desktop** advertises a rotating session-bound UUID; the **phone** scans and connects".

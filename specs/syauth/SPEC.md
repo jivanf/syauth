@@ -133,7 +133,7 @@ We choose (2) for v1 (cheap, universal), with (1) as an optional second factor i
 - `syauth list` and `syauth revoke <peer>` CLI.
 - BLE GATT primary transport over `bluer` with a fixed protocol (version 1) of: `[ver:1][nonce:16][payload:?][tag:16]`.
 - Android app: one screen showing "Approve unlock for {hostname}?" with two buttons (Approve / Deny) gated by BiometricPrompt. Pairing screen shows the same 6-digit code as the CLI for OOB confirmation.
-- Shared `syauth-mobile` crate via UniFFI 0.29, mirroring prrr-mobile layout.
+- Shared `syauth-mobile` crate via UniFFI 0.32.2, mirroring prrr-mobile layout. Runtime and binding generator must use the same exact version (approved migration: DEV-005).
 - Documentation: `docs/getting-started.md`, `docs/pam.md`, `docs/security.md`.
 - A single e2e test that runs against a mock BLE peer (no real radio) and exercises golden + replay + timeout + revoked.
 

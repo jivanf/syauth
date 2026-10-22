@@ -18,7 +18,7 @@ members = [
 # The `crates/syauth-core/fuzz` crate is a stand-alone libFuzzer harness; it is
 # only buildable on nightly with `cargo fuzz` instrumentation and is therefore
 # kept out of the regular workspace build.
-exclude = ["crates/syauth-core/fuzz"]
+exclude = ["crates/syauth-core/fuzz", "vendor/askama_derive-0.16.1"]
 resolver = "2"
 
 [workspace.package]
@@ -73,3 +73,8 @@ uuid = { version = "1" }
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# DEV-005: merged upstream replacement of the unmaintained basic-toml parser.
+# Vendor the published crate with that exact fix; no advisory ignore.
+[patch.crates-io]
+askama_derive = { path = "vendor/askama_derive-0.16.1" }

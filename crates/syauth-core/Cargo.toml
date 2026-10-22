@@ -73,7 +73,7 @@ linux-keyutils = { version = "0.2", features = ["std"] }
 # system dep. We consume the upstream `blocking` submodule from this
 # crate, but enabling a tokio reactor at compile time matches the rest
 # of the syauth workspace (PAM module already builds on tokio in S-008).
-secret-service = { version = "5", features = ["rt-tokio-crypto-rust"] }
+secret-service = { version = "5.2", features = ["rt-tokio-crypto-rust"] }
 
 [dev-dependencies]
 # Property-based round-trip testing for `Frame::encode`/`Frame::decode`.

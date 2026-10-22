@@ -15,6 +15,23 @@ The companion app lives under `syauth-android/`. Build the AAR first
 tests against an emulator with `make android-test`. Both targets skip
 cleanly on hosts that lack the toolchain, with an actionable message.
 
+### Binding toolchain checkpoint (DEV-005)
+
+The hardened branch pins both UniFFI runtime and generator to **0.32.2**.
+Run `scripts/build_aar.sh` to rebuild all four native ABIs and Kotlin sources
+together; never combine an old AAR with newly generated Kotlin. The generator
+is the repository's `bindgen-cli` executable, not a globally installed binary.
+Keep `Cargo.lock` and `vendor/` when transferring the source to another machine:
+the reviewed Askama parser patch is documented in `vendor/README.md`.
+
+Install with the existing Android signing key and `adb install -r` to preserve
+pairing. Do not uninstall the app, clear its data, or delete its Keystore keys
+as a response to a binding error. `NativeBindingSmokeTest` verifies the packaged
+ABI with synthetic inputs and a callback, without reading real bond material.
+See `specs/audits/FFI-2026-10-22-uniffi-upgrade.md` for results and remaining
+dependency warnings. This toolchain update does not enable persistent vault
+unlock; that work remains under S-022.
+
 ## Keystore key parameters (S-017)
 
 The Approve screen gates each signing operation on a fresh user gesture
