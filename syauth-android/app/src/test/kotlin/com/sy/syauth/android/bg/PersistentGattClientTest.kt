@@ -44,7 +44,6 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -90,6 +89,21 @@ private class RecordingOpener(
 }
 
 private fun ctx(): Context = ApplicationProvider.getApplicationContext()
+
+private class RecordingGattOperations : GattOperations {
+    var acceptWrites = true
+    val writes = mutableListOf<ByteArray>()
+    val descriptors = mutableListOf<UUID>()
+    val mtus = mutableListOf<Int>()
+    override fun write(g: BluetoothGatt, c: BluetoothGattCharacteristic, bytes: ByteArray): Boolean {
+        writes.add(bytes.copyOf()); c.value = bytes; return acceptWrites
+    }
+    override fun descriptor(g: BluetoothGatt, d: BluetoothGattDescriptor, bytes: ByteArray): Boolean {
+        descriptors.add(d.characteristic.uuid); d.value = bytes; return true
+    }
+    override fun mtu(g: BluetoothGatt, size: Int): Boolean { mtus.add(size); return true }
+    override fun notify(g: BluetoothGatt, c: BluetoothGattCharacteristic): Boolean = true
+}
 
 private fun makeChallengeChar(): BluetoothGattCharacteristic {
     val c = BluetoothGattCharacteristic(
@@ -145,6 +159,129 @@ private fun shadowGattAddService(
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PersistentGattClientTest {
+    @Test
+    fun tooSmallMtuCannotEnableVaultOrAcceptPackets() {
+        val rig = VaultRig()
+        rig.ready(23)
+        assertEquals(0, rig.valueLimit)
+        rig.callback.onCharacteristicChanged(rig.handle, rig.notify, ByteArray(23))
+        assertEquals(0, rig.packets.size)
+        assertEquals(false, rig.client.writeVaultPackets(listOf(ByteArray(23))))
+    }
+
+    @Test
+    fun legacyNotificationCallbackUsesTheSameVaultGate() {
+        val rig = VaultRig()
+        rig.ready()
+        rig.notify.value = ByteArray(23) { 4 }
+        rig.callback.onCharacteristicChanged(rig.handle, rig.notify)
+        assertArrayEquals(ByteArray(23) { 4 }, rig.packets.single())
+        rig.client.stop()
+        rig.callback.onCharacteristicChanged(rig.handle, rig.notify)
+        assertEquals(1, rig.packets.size)
+    }
+    @Test
+    fun failedWriteImmediatelyDisablesVaultBeforeReconnectRuns() {
+        val rig = VaultRig()
+        rig.ready()
+        rig.operations.acceptWrites = false
+        assertEquals(false, rig.client.writeVaultPackets(listOf(ByteArray(23))))
+        rig.callback.onCharacteristicChanged(rig.handle, rig.notify, ByteArray(23))
+        assertEquals(0, rig.packets.size)
+        assertEquals(0, rig.valueLimit)
+    }
+    @Test
+    fun sameHandleReconnectRenegotiatesVaultAfterPamSubscription() {
+        val rig = VaultRig()
+        rig.ready()
+        rig.callback.onConnectionStateChange(rig.handle, 0, BluetoothProfile.STATE_DISCONNECTED)
+        rig.callback.onConnectionStateChange(rig.handle, 0, BluetoothProfile.STATE_CONNECTED)
+        rig.callback.onServicesDiscovered(rig.handle, BluetoothGatt.GATT_SUCCESS)
+        val challenge = rig.service.getCharacteristic(SYAUTH_CHALLENGE_CHAR_UUID)
+        rig.callback.onDescriptorWrite(rig.handle, challenge.getDescriptor(TEST_CCCD_UUID), BluetoothGatt.GATT_SUCCESS)
+        assertEquals(listOf(517,517), rig.operations.mtus)
+        rig.ready()
+        assertEquals(244, rig.valueLimit)
+    }
+    @Test
+    fun vaultWritesAreBoundedCopiedAndAcknowledgedOneAtATime() {
+        val rig = VaultRig()
+        assertEquals(false, rig.client.writeVaultPackets(listOf(byteArrayOf(1))))
+        rig.ready()
+        val first = ByteArray(23) { 1 }
+        val second = ByteArray(23) { 2 }
+        assertEquals(true, rig.client.writeVaultPackets(listOf(first, second)))
+        second[0] = 9
+        assertEquals(1, rig.operations.writes.size)
+        val write = rig.service.getCharacteristic(VAULT_WRITE_UUID)
+        rig.callback.onCharacteristicWrite(rig.handle, write, BluetoothGatt.GATT_SUCCESS)
+        assertArrayEquals(ByteArray(23) { 2 }, rig.operations.writes[1])
+        assertEquals(false, rig.client.writeVaultPackets(listOf(ByteArray(245))))
+    }
+    @Test
+    fun vaultPacketsRequireReadyCurrentConnectionAndAreCopied() {
+        val rig = VaultRig()
+        val bytes = byteArrayOf(1,2,3)
+        rig.callback.onCharacteristicChanged(rig.handle, rig.notify, bytes)
+        assertEquals(0, rig.packets.size)
+        rig.ready()
+        rig.callback.onCharacteristicChanged(newShadowGatt(), rig.notify, bytes)
+        assertEquals(0, rig.packets.size)
+        rig.callback.onCharacteristicChanged(rig.handle, rig.notify, bytes)
+        bytes[0] = 9
+        assertArrayEquals(byteArrayOf(1,2,3), rig.packets.single())
+        rig.callback.onConnectionStateChange(rig.handle, 0, BluetoothProfile.STATE_DISCONNECTED)
+        rig.callback.onCharacteristicChanged(rig.handle, rig.notify, bytes)
+        assertEquals(1, rig.packets.size)
+        assertEquals(1, rig.disconnections)
+    }
+    @Test
+    fun vaultSubscriptionWaitsForMtuAndDescriptorAcknowledgement() {
+        val handle = newShadowGatt()
+        val opener = RecordingOpener(handle)
+        val operations = RecordingGattOperations()
+        val service = makeServiceWithBothChars()
+        val notify = BluetoothGattCharacteristic(VAULT_NOTIFY_UUID, BluetoothGattCharacteristic.PROPERTY_NOTIFY, 0)
+        notify.addDescriptor(BluetoothGattDescriptor(TEST_CCCD_UUID, BluetoothGattDescriptor.PERMISSION_WRITE))
+        service.addCharacteristic(notify)
+        service.addCharacteristic(BluetoothGattCharacteristic(VAULT_WRITE_UUID, BluetoothGattCharacteristic.PROPERTY_WRITE, 0))
+        shadowGattAddService(handle, service)
+        var ready = 0
+        val client = PersistentGattClient(ctx(), BluetoothAdapter.getDefaultAdapter(), TEST_PEER_ID,
+            TEST_DEVICE_MAC, { _, _ -> }, opener, operations)
+        client.start()
+        client.attachVaultListener(object : VaultGattListener {
+            override fun onReady(valueLimit: Int) { ready = valueLimit }
+            override fun onPacket(packet: ByteArray) {}
+            override fun onDisconnected() {}
+        })
+        assertEquals(listOf(517), operations.mtus)
+        assertEquals(0, ready)
+        opener.lastCallback!!.onMtuChanged(handle, 247, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(listOf(VAULT_NOTIFY_UUID), operations.descriptors)
+        assertEquals(0, ready)
+        opener.lastCallback!!.onDescriptorWrite(handle, notify.getDescriptor(TEST_CCCD_UUID), BluetoothGatt.GATT_SUCCESS)
+        assertEquals(244, ready)
+    }
+    @Test
+    fun responseWritesSerializeAndStaleConnectionCallbacksAreIgnored() {
+        val handle = newShadowGatt()
+        val opener = RecordingOpener(handle)
+        val operations = RecordingGattOperations()
+        val service = makeServiceWithBothChars()
+        shadowGattAddService(handle, service)
+        val client = PersistentGattClient(ctx(), BluetoothAdapter.getDefaultAdapter(), TEST_PEER_ID,
+            TEST_DEVICE_MAC, { _, _ -> }, opener, operations)
+        client.start()
+        client.writeResponse(byteArrayOf(1))
+        client.writeResponse(byteArrayOf(2))
+        assertEquals(1, operations.writes.size)
+        val characteristic = service.getCharacteristic(SYAUTH_RESPONSE_CHAR_UUID)
+        opener.lastCallback!!.onCharacteristicWrite(newShadowGatt(), characteristic, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(1, operations.writes.size)
+        opener.lastCallback!!.onCharacteristicWrite(handle, characteristic, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(2, operations.writes.size)
+    }
 
     @Test
     fun null_gatt_handle_retries_after_bluetooth_is_reenabled() {
@@ -316,10 +453,40 @@ class PersistentGattClientTest {
         // then calls `gatt.writeCharacteristic(c)`. Under
         // Robolectric the write itself is a no-op (no shadow), but
         // the `.value` assignment is observable here.
-        assertSame(
-            "response characteristic value points at payload",
+        assertArrayEquals(
+            "response characteristic contains an owned copy of payload",
             payload,
             resp.value,
         )
+    }
+}
+
+private class VaultRig {
+    val handle = newShadowGatt()
+    val opener = RecordingOpener(handle)
+    val operations = RecordingGattOperations()
+    val service = makeServiceWithBothChars()
+    val notify = BluetoothGattCharacteristic(VAULT_NOTIFY_UUID, BluetoothGattCharacteristic.PROPERTY_NOTIFY, 0)
+    val packets = mutableListOf<ByteArray>()
+    var disconnections = 0
+    var valueLimit = 0
+    val client = PersistentGattClient(ctx(), BluetoothAdapter.getDefaultAdapter(), TEST_PEER_ID,
+        TEST_DEVICE_MAC, { _, _ -> }, opener, operations)
+    val callback get() = opener.lastCallback!!
+    init {
+        notify.addDescriptor(BluetoothGattDescriptor(TEST_CCCD_UUID, BluetoothGattDescriptor.PERMISSION_WRITE))
+        service.addCharacteristic(notify)
+        service.addCharacteristic(BluetoothGattCharacteristic(VAULT_WRITE_UUID, BluetoothGattCharacteristic.PROPERTY_WRITE, 0))
+        shadowGattAddService(handle, service)
+        client.start()
+        client.attachVaultListener(object : VaultGattListener {
+            override fun onReady(valueLimit: Int) { this@VaultRig.valueLimit = valueLimit }
+            override fun onPacket(packet: ByteArray) { packets.add(packet) }
+            override fun onDisconnected() { disconnections++; valueLimit = 0 }
+        })
+    }
+    fun ready(mtu: Int = 247) {
+        callback.onMtuChanged(handle, mtu, BluetoothGatt.GATT_SUCCESS)
+        callback.onDescriptorWrite(handle, notify.getDescriptor(TEST_CCCD_UUID), BluetoothGatt.GATT_SUCCESS)
     }
 }

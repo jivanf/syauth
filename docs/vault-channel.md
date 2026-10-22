@@ -85,6 +85,18 @@ not approval. BLE delivery must still require the enrolled bonded link. The
 60-second transaction deadline starts at OPEN and is not extended by fragments.
 Disconnect, timeout, cancel and any parse error destroy the stream and TLS state.
 
+The Android `PersistentGattClient` now provides this transport API without a
+second GATT connection: attach an enrolled `VaultGattListener`, then submit
+native-generated packets with `writeVaultPackets`. The shared operation queue
+serializes PAM writes, MTU negotiation and CCCD writes with vault packets. It
+allows at most 512 outstanding operations and gives each a five-second timeout.
+A failure closes the queue, cancels the listener immediately and reconnects;
+stale connection callbacks and expired timer generations cannot advance it.
+Readiness is emitted only after MTU >= 64 and vault CCCD acknowledgement.
+Without an attached enrolled coordinator, the vault channel stays disabled.
+The coordinator and desktop characteristic handler are still S-022 integration
+work; this API does not by itself enable persistent unlock.
+
 ## Application contract
 
 ### Canonical application records (S-022)

@@ -143,6 +143,7 @@ public class PersistentGattClient internal constructor(
     private val deviceMac: String,
     private val onChallenge: (peerId: String, frameBytes: ByteArray) -> Unit,
     private val gattOpener: GattOpener,
+    private val operations: GattOperations = AndroidGattOperations,
 ) {
 
     /**
@@ -165,6 +166,41 @@ public class PersistentGattClient internal constructor(
     )
 
     private val gatt: AtomicReference<BluetoothGatt?> = AtomicReference(null)
+    @Volatile private var vaultListener: VaultGattListener? = null
+    @Volatile private var vaultValueLimit = 0
+    @Volatile private var negotiatedValueLimit = 0
+    private val vaultConfiguring = AtomicBoolean(false)
+
+    /** Enable this channel only after an enrolled coordinator is attached. */
+    fun attachVaultListener(listener: VaultGattListener) {
+        invalidateVault()
+        vaultListener = listener
+        gatt.get()?.let { configureVault(it) }
+    }
+
+    private fun invalidateVault() {
+        vaultValueLimit = 0
+        negotiatedValueLimit = 0
+        vaultConfiguring.set(false)
+        runCatching { vaultListener?.onDisconnected() }
+    }
+
+    private fun configureVault(handle: BluetoothGatt) {
+        if (vaultListener == null || vaultValueLimit != 0) return
+        val notify = findCharacteristic(handle, VAULT_NOTIFY_UUID) ?: return
+        if (findCharacteristic(handle, VAULT_WRITE_UUID) == null) return
+        val descriptor = notify.getDescriptor(CCCD_UUID) ?: return
+        if (!vaultConfiguring.compareAndSet(false, true)) return
+        operationQueue.submit("mtu", { operations.mtu(handle, 517) }, {
+            operationQueue.submit("descriptor:${notify.uuid}", {
+                operations.notify(handle, notify) && operations.descriptor(handle, descriptor, CCCD_ENABLE_NOTIFY)
+            }, {
+                vaultValueLimit = negotiatedValueLimit
+                vaultConfiguring.set(false)
+                vaultListener?.onReady(vaultValueLimit)
+            })
+        })
+    }
 
     /**
      * Set to `true` while the client is intentionally torn down via
@@ -183,6 +219,25 @@ public class PersistentGattClient internal constructor(
      * threads.
      */
     private val reconnectHandler: Handler = Handler(Looper.getMainLooper())
+    private var operationTimeout: Runnable? = null
+    private val operationQueue: GattOperationQueue = GattOperationQueue(
+        { recoverGatt() },
+        { token -> scheduleOperationTimeout(token) },
+    )
+
+    private fun scheduleOperationTimeout(token: Long?) {
+        operationTimeout?.let { reconnectHandler.removeCallbacks(it) }
+        operationTimeout = token?.let { expected -> Runnable { operationQueue.timeout(expected) } }
+        operationTimeout?.let { reconnectHandler.postDelayed(it, 5_000L) }
+    }
+
+    private fun recoverGatt() {
+        invalidateVault()
+        val failedHandle = gatt.get()
+        reconnectHandler.post {
+            if (!stopped.get() && gatt.get() === failedHandle) forceReconnect()
+        }
+    }
 
     /**
      * Watchdog that re-issues a fresh `connectGatt` if we are still
@@ -225,6 +280,7 @@ public class PersistentGattClient internal constructor(
     private fun startWithMode(autoConnect: Boolean) {
         stopped.set(false)
         if (gatt.get() != null) return
+        operationQueue.reset()
         val device = runCatching { adapter.getRemoteDevice(deviceMac) }.getOrNull()
         if (device == null) {
             Log.w(PERSISTENT_GATT_LOG_TAG, "start: getRemoteDevice($deviceMac) null")
@@ -260,6 +316,8 @@ public class PersistentGattClient internal constructor(
      */
     public fun stop() {
         stopped.set(true)
+        invalidateVault()
+        operationQueue.shutdown()
         reconnectHandler.removeCallbacks(reconnectRunnable)
         val handle = gatt.getAndSet(null) ?: return
         runCatching { handle.disconnect() }
@@ -285,6 +343,8 @@ public class PersistentGattClient internal constructor(
      * call whether or not the client was previously started.
      */
     public fun forceReconnect() {
+        invalidateVault()
+        operationQueue.shutdown()
         Log.i(PERSISTENT_GATT_LOG_TAG, "forceReconnect: tearing down stale GATT")
         val handle = gatt.getAndSet(null)
         if (handle != null) {
@@ -323,23 +383,52 @@ public class PersistentGattClient internal constructor(
 
     /**
      * Write the signed response frame onto the response
-     * characteristic of the open GATT. Returns the stack's verdict
-     * for `gatt.writeCharacteristic`. Returns `false` (without
+     * characteristic of the open GATT. Returns whether the owned frame
+     * was accepted by the serialized operation queue. Returns `false` (without
      * throwing) when the client is not started or the response
-     * characteristic is not present.
+     * characteristic is not present. Later write failures cancel the queue
+     * and reconnect; the boolean is not a peer acknowledgement.
      */
     public fun writeResponse(frameBytes: ByteArray): Boolean {
         val handle = gatt.get() ?: return false
         val c = findCharacteristic(handle, SYAUTH_RESPONSE_CHAR_UUID) ?: return false
-        c.value = frameBytes
-        return runCatching { handle.writeCharacteristic(c) }.getOrDefault(false)
+        val owned = frameBytes.copyOf()
+        return operationQueue.submit("write:${c.uuid}", { gatt.get() === handle && operations.write(handle, c, owned) })
+    }
+
+    /** Queue a bounded native TLS flight; false requires cancelling its vault session. */
+    fun writeVaultPackets(packets: List<ByteArray>): Boolean {
+        val handle = gatt.get() ?: return false
+        val limit = vaultValueLimit
+        if (limit == 0 || packets.size > 512 || packets.any { it.size !in 22..limit }) return false
+        val characteristic = findCharacteristic(handle, VAULT_WRITE_UUID) ?: return false
+        val owned = packets.map { it.copyOf() }
+        return operationQueue.submitBatch("write:${characteristic.uuid}", owned.map { packet ->
+            { gatt.get() === handle && packet.size <= vaultValueLimit && operations.write(handle, characteristic, packet) }
+        })
+    }
+
+    private fun routeNotification(handle: BluetoothGatt, characteristic: BluetoothGattCharacteristic, bytes: ByteArray) {
+        if (gatt.get() !== handle) return
+        when (characteristic.uuid) {
+            SYAUTH_CHALLENGE_CHAR_UUID -> onChallenge(peerId, bytes.copyOf())
+            VAULT_NOTIFY_UUID -> if (vaultValueLimit != 0) {
+                if (bytes.size > vaultValueLimit || runCatching { vaultListener?.onPacket(bytes.copyOf()) }.isFailure) {
+                    operationQueue.shutdown()
+                    recoverGatt()
+                }
+            }
+        }
     }
 
     private val gattCallback: BluetoothGattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (gatt.get() !== g) return
             Log.i(PERSISTENT_GATT_LOG_TAG, "conn state status=$status new=$newState")
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
+                    invalidateVault()
+                    operationQueue.reset()
                     // Cancel any pending reconnect watchdog — we are
                     // healthy again. (No-op if none was scheduled.)
                     reconnectHandler.removeCallbacks(reconnectRunnable)
@@ -357,6 +446,8 @@ public class PersistentGattClient internal constructor(
                     g.discoverServices()
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
+                    invalidateVault()
+                    operationQueue.shutdown()
                     // Arm the watchdog. autoConnect=true alone is too lazy
                     // for field reality (Doze + long out-of-range absences
                     // routinely take minutes to re-acquire). The watchdog
@@ -377,6 +468,7 @@ public class PersistentGattClient internal constructor(
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (gatt.get() !== g || status != BluetoothGatt.GATT_SUCCESS) return
             Log.i(PERSISTENT_GATT_LOG_TAG, "services discovered status=$status n=${g.services.size}")
             val challenge = findCharacteristic(g, SYAUTH_CHALLENGE_CHAR_UUID)
             if (challenge == null) {
@@ -388,11 +480,10 @@ public class PersistentGattClient internal constructor(
                 Log.w(PERSISTENT_GATT_LOG_TAG, "challenge characteristic has no CCCD")
                 return
             }
-            if (!g.setCharacteristicNotification(challenge, true)) {
+            if (!operations.notify(g, challenge)) {
                 Log.w(PERSISTENT_GATT_LOG_TAG, "setCharacteristicNotification false")
             }
-            cccd.value = CCCD_ENABLE_NOTIFY
-            val ok = runCatching { g.writeDescriptor(cccd) }.getOrDefault(false)
+            val ok = operationQueue.submit("descriptor:${challenge.uuid}", { operations.descriptor(g, cccd, CCCD_ENABLE_NOTIFY) }, { configureVault(g) })
             Log.i(PERSISTENT_GATT_LOG_TAG, "subscribed: writeDescriptor=$ok")
         }
 
@@ -401,10 +492,8 @@ public class PersistentGattClient internal constructor(
             g: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic,
         ) {
-            if (characteristic.uuid != SYAUTH_CHALLENGE_CHAR_UUID) return
             val bytes = characteristic.value ?: return
-            Log.i(PERSISTENT_GATT_LOG_TAG, "challenge frame received len=${bytes.size}")
-            onChallenge(peerId, bytes)
+            routeNotification(g, characteristic, bytes)
         }
 
         override fun onCharacteristicChanged(
@@ -412,9 +501,7 @@ public class PersistentGattClient internal constructor(
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray,
         ) {
-            if (characteristic.uuid != SYAUTH_CHALLENGE_CHAR_UUID) return
-            Log.i(PERSISTENT_GATT_LOG_TAG, "challenge frame received (api33) len=${value.size}")
-            onChallenge(peerId, value)
+            routeNotification(g, characteristic, value)
         }
 
         override fun onDescriptorWrite(
@@ -422,7 +509,21 @@ public class PersistentGattClient internal constructor(
             descriptor: BluetoothGattDescriptor,
             status: Int,
         ) {
+            if (gatt.get() !== g) return
+            operationQueue.complete("descriptor:${descriptor.characteristic.uuid}", status == BluetoothGatt.GATT_SUCCESS)
             Log.i(PERSISTENT_GATT_LOG_TAG, "descriptor write status=$status uuid=${descriptor.uuid}")
+        }
+
+        override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            if (gatt.get() !== g) return
+            operationQueue.complete("write:${characteristic.uuid}", status == BluetoothGatt.GATT_SUCCESS)
+        }
+
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            if (gatt.get() !== g) return
+            val valid = status == BluetoothGatt.GATT_SUCCESS && mtu >= 64
+            negotiatedValueLimit = if (valid) minOf(mtu - 3, 512) else 0
+            operationQueue.complete("mtu", valid)
         }
     }
 

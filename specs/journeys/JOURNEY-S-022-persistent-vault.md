@@ -162,3 +162,21 @@ No runtime completion claimed by this document.
 - No production radio or root verifier configuration was changed. Registering
   the new characteristics, serialized GATT delivery, enrollment provisioning,
   system IPC and Bitwarden restart/Firefox/recovery verification remain open.
+
+## Android GATT checkpoint — October 22, 2026
+
+- `bg/GattOperationQueue.kt`, `bg/GattOperations.kt` and `bg/VaultGattListener.kt`
+  integrate with the existing `bg/PersistentGattClient.kt`; no second runtime
+  Bluetooth connection is introduced.
+- The bounded queue serializes PAM and vault operations, rejects stale timers,
+  closes on callback/start failure and resumes only after a connection reset.
+- Vault readiness requires MTU negotiation and CCCD acknowledgement. Tests prove
+  pre-readiness/stale/disconnected notifications are ignored, payloads are copied,
+  writes are acknowledged serially, unsupported MTU is rejected and a reused
+  GATT handle renegotiates correctly after reconnect.
+- All 124 Android JVM tests pass; debug app and instrumentation APK builds pass.
+  `make lint` still fails the three known maintenance advisories after Clippy
+  and formatting pass. No new suppressions were added.
+- This checkpoint is source/build verified, not installed or radio verified.
+  Enrolled-coordinator wiring and desktop GATT registration remain open. Do not
+  treat mock-radio tests as evidence of persistent Bitwarden unlock.
