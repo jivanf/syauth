@@ -1,4 +1,5 @@
 //! S-022 desktop GATT endpoint. TLS and biometric consent are separate layers.
+mod exchange;
 use async_trait::async_trait;
 use bluer::{
     Adapter, Address, Uuid,
@@ -32,6 +33,9 @@ const LINK_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis
 /// Admission or transaction failure; never an authorization result.
 #[derive(Debug, thiserror::Error)]
 pub enum VaultGattError {
+    /// TLS, framing, randomness or application binding validation failed.
+    #[error("vault exchange rejected")]
+    Protocol,
     /// Packet does not fit the negotiated BLE value size.
     #[error("invalid vault packet size")]
     InvalidPacket,
@@ -369,6 +373,7 @@ fn validate_write(offset: u16, prepare: bool, request: bool, mtu: u16, size: usi
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod exchange;
     struct TestSink {
         packets: Arc<Mutex<Vec<Vec<u8>>>>,
     }

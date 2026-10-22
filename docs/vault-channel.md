@@ -108,8 +108,16 @@ authenticated TLS session. Failed or cancelled I/O permanently closes that
 transaction; retries require a new reservation and a fresh TLS handshake. Idle
 receives check link closure every 100 ms. Queue draining at admission is bounded.
 The radio writer is the test seam; no TLS or hardware cryptography is mocked.
-Registration with the running daemon, TLS exchange orchestration and live BLE
-verification remain open.
+`VaultTransaction::exchange` now constructs a fresh server TLS session, generates
+a fresh routing token, sends the canonical request only after mutual
+authentication, and releases only the response payload matching that request and
+binding. It consumes the reservation, owns wiping request/response buffers, and
+attempts cancellation on protocol failure within the existing deadline. The
+caller supplies the TLS configuration pinned to its enrolled phone identity.
+Actual hybrid TLS and BLE framing run in synthetic radio-boundary tests, including
+wrap/unwrap, wrong account/request, denial, replay and malformed handshake cases.
+Registration with the running daemon, enrollment provisioning and live BLE
+verification remain open. This adapter does not authorize local callers itself.
 
 ## Application contract
 

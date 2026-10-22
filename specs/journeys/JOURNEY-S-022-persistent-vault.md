@@ -209,3 +209,21 @@ No runtime completion claimed by this document.
 - The adapter is not registered in the running daemon. TLS exchange orchestration,
   enrollment, phone approval coordination, root IPC and Bitwarden integration
   remain open; this checkpoint does not prove live BLE or persistent vault unlock.
+
+## Desktop encrypted exchange checkpoint — October 22, 2026
+
+- `crates/syauth-transport/src/vault_gatt/exchange.rs` connects the admitted
+  transaction to shared hybrid TLS, BLE framing and canonical response binding.
+  A fresh server session and random routing token are created for each exchange.
+- `vault_gatt/tests/exchange.rs` tests real cryptography over a simulated radio:
+  wrap/unwrap success, wrong account or request, phone denial, replayed response
+  fragments, malformed TLS input and refusal to start from a response record.
+- Request and response buffers are owned and wiped on drop; no request is sent
+  before channel authentication, and errors never return a response payload.
+- Verification: `make test` passed 508 tests with nine skips. After adding the
+  response-kind admission test, all eight focused exchange tests passed. Final
+  workspace Clippy/formatting passed; the lint gate still fails only the three
+  documented maintenance advisories. No dependency versions changed.
+- Root enrollment and caller authorization must supply the pinned configuration
+  and canonical request. Daemon registration, phone coordinator, IPC, Bitwarden
+  changes and restart/Firefox/recovery verification are still open.

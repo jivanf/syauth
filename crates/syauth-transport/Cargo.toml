@@ -86,8 +86,12 @@ tracing = "0.1"
 # Already in the workspace via `syauth-presenced` and `syauth-pam`;
 # pinned to the same major (0.3) so cargo resolves a single copy.
 getrandom = "0.3"
+# S-022 fresh server sessions and owned, wiped request/response buffers.
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
+zeroize = "1"
 
 [dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "aws_lc_rs"] }
 # Full feature set for tests so we can use `#[tokio::test(flavor = ...)]`,
 # `tokio::time::pause`, etc., should we ever need them.
 tokio = { version = "1", features = ["full"] }
