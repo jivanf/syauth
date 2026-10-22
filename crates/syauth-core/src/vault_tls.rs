@@ -20,6 +20,14 @@ pub fn require_authenticated_channel(state: &rustls::CommonState) -> Result<(), 
     if state.peer_certificates().is_none_or(|certs| certs.is_empty()) {
         return Err(Error::General("vault peer is not authenticated".into()));
     }
+    if state.negotiated_key_exchange_group().map(|group| group.name()) != Some(rustls::NamedGroup::X25519MLKEM768) {
+        return Err(Error::General("vault hybrid exchange not negotiated".into()));
+    }
+    if state.protocol_version() != Some(rustls::ProtocolVersion::TLSv1_3)
+        || state.negotiated_cipher_suite().map(|suite| suite.suite()) != Some(rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256)
+    {
+        return Err(Error::General("vault cipher not negotiated".into()));
+    }
     Ok(())
 }
 

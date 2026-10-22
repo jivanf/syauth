@@ -76,6 +76,11 @@ hex = "0.4"
 # OS RNG for `build_response_frame`'s fresh response-frame nonce. `rand`'s
 # `OsRng` wraps `getrandom`. Already in the workspace via `syauth-cli`.
 rand = "0.8"
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
+zeroize = "1"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "aws_lc_rs"] }
 
 [build-dependencies]
 # Mirrors prrr-mobile: same crate, same version, same `features = ["build"]`.

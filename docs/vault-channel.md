@@ -21,6 +21,11 @@ the debug app and instrumentation APK, then run only
 This creates disposable keys, never enrolls a vault, and deletes test aliases.
 See `security.md` for the current failing dependency gate. Do not bypass it.
 
+The shared Android session is exported by `crates/syauth-mobile/src/mobile.udl`.
+Its live synthetic-device test and ownership review are documented in
+`../specs/audits/FFI-2026-10-22-vault-session.md`. The test's ADB loopback bridge
+is not a runtime transport or enrollment mechanism. Runtime remains BLE-only.
+
 ## Cryptographic contract
 
 Use Rustls TLS 1.3 with the AWS-LC provider, restricted to X25519MLKEM768 and
@@ -46,6 +51,13 @@ and discard an entire connection on timeout or disconnect. Pin characteristic
 UUIDs and fragment fields before wiring the adapter; do not reuse a PAM payload
 parser for TLS bytes. TLS handshake records are public until its encryption keys
 are established; application secrets are never sent before authentication.
+
+The shared connection accepts at most 16 KiB per transport call and 64 KiB total
+in each direction per transaction. An empty receive denotes disconnection.
+Malformed input, exhausted budgets and cancellation permanently close the
+connection; retry requires a new handshake. The wrapper wipes its own buffered
+plaintext on closure, not every copy internal to TLS or the JVM. Adapters must
+also enforce the operation deadline and discard queued fragments on closure.
 
 ## Application contract
 

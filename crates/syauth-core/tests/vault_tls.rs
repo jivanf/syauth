@@ -347,3 +347,112 @@ fn malformed_received_record_permanently_closes_channel() {
     assert!(channel.send(&vault_record()).is_err());
     assert!(channel.take_outgoing().is_err());
 }
+
+#[test]
+fn channel_empty_input_is_terminal_disconnect() {
+    let (client, _) = authenticated_pair();
+    let mut channel = syauth_core::vault_channel::VaultChannel::new(client);
+    assert!(channel.receive(&[]).is_err());
+    assert!(channel.send(&vault_record()).is_err());
+}
+
+#[test]
+fn authenticated_peer_closure_cancels_transaction() {
+    let (mut client, server) = authenticated_pair();
+    let mut channel = syauth_core::vault_channel::VaultChannel::new(server);
+    client.send_close_notify();
+    let mut wire = Vec::new();
+    client.write_tls(&mut wire).unwrap();
+    assert!(channel.receive(&wire).is_err());
+    assert!(!channel.is_ready());
+}
+
+#[test]
+fn channel_rejects_oversized_transport_chunks() {
+    use syauth_core::vault_channel::{MAX_TLS_CHUNK_BYTES, VaultChannel};
+    let (client, _) = authenticated_pair();
+    let mut channel = VaultChannel::new(client);
+    assert!(channel.receive(&vec![0; MAX_TLS_CHUNK_BYTES + 1]).is_err());
+    assert!(channel.take_outgoing().is_err());
+}
+
+#[test]
+fn closed_channel_never_becomes_ready_or_releases_bytes() {
+    let (client, _) = authenticated_pair();
+    let mut channel = syauth_core::vault_channel::VaultChannel::new(client);
+    assert!(channel.is_ready());
+    channel.close();
+    assert!(!channel.is_ready());
+    assert!(channel.take_outgoing().is_err());
+    assert!(channel.receive(&[1]).is_err());
+}
+
+#[test]
+fn channel_performs_fragmented_mutual_handshake_and_bound_roundtrip() {
+    use syauth_core::{vault_channel::VaultChannel, vault_protocol::*};
+    let (client, server) = configurations();
+    let (client, server) = connections(client, server);
+    let (mut client, mut server) = (VaultChannel::new(client), VaultChannel::new(server));
+    assert!(!client.is_ready() && !server.is_ready());
+    for _ in 0..10 {
+        for chunk in client.take_outgoing().unwrap().chunks(19) {
+            assert!(server.receive(chunk).unwrap().is_none());
+        }
+        for chunk in server.take_outgoing().unwrap().chunks(19) {
+            assert!(client.receive(chunk).unwrap().is_none());
+        }
+        if client.is_ready() && server.is_ready() {
+            break;
+        }
+    }
+    assert!(client.is_ready() && server.is_ready());
+    let request = vault_record();
+    server.send(&request).unwrap();
+    let received = client.receive(&server.take_outgoing().unwrap()).unwrap().unwrap();
+    let fields = decode_message(&received).unwrap();
+    let response = encode_message(3, fields.request, fields.binding, &[6; 60]).unwrap();
+    client.send(&response).unwrap();
+    let received = server.receive(&client.take_outgoing().unwrap()).unwrap().unwrap();
+    assert_eq!(response_payload(&request, &received).unwrap(), &[6; 60]);
+}
+
+#[test]
+fn application_gate_rejects_classical_negotiation_even_with_valid_identity() {
+    let mut provider = syauth_core::vault_tls::provider();
+    provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519];
+    assert_application_gate_rejects_provider(provider);
+}
+
+fn assert_application_gate_rejects_provider(provider: rustls::crypto::CryptoProvider) {
+    let (host_cert, host_key) = identity("host.invalid");
+    let (phone_cert, phone_key) = identity("phone.invalid");
+    let provider = Arc::new(provider);
+    let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots(&phone_cert[0])), provider.clone())
+        .build()
+        .unwrap();
+    let mut client = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .with_root_certificates(roots(&host_cert[0]))
+        .with_client_auth_cert(phone_cert, phone_key)
+        .unwrap();
+    let mut server = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .with_client_cert_verifier(verifier)
+        .with_single_cert(host_cert, host_key)
+        .unwrap();
+    client.alpn_protocols = vec![syauth_core::vault_tls::ALPN.to_vec()];
+    server.alpn_protocols = client.alpn_protocols.clone();
+    let (mut client, mut server) = connections(client, server);
+    handshake(&mut client, &mut server).unwrap();
+    assert!(syauth_core::vault_tls::require_authenticated_channel(&client).is_err());
+    assert!(syauth_core::vault_tls::require_authenticated_channel(&server).is_err());
+}
+
+#[test]
+fn application_gate_rejects_cipher_outside_vault_policy() {
+    let mut provider = syauth_core::vault_tls::provider();
+    provider.cipher_suites = vec![rustls::crypto::aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384];
+    assert_application_gate_rejects_provider(provider);
+}

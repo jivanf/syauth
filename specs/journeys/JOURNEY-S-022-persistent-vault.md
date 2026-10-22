@@ -90,6 +90,9 @@ All gates remain open until implementation and actual verification.
 
 Protocol: `docs/vault-channel.md`. Shared policy: `crates/syauth-core/src/vault_tls.rs`.
 Tests: `crates/syauth-core/tests/vault_tls.rs`.
+Android native session: `crates/syauth-mobile/src/vault.rs`,
+`crates/syauth-mobile/src/mobile.udl`.
+Boundary audit: `specs/audits/FFI-2026-10-22-vault-session.md`.
 Hardware, IPC, BLE adapter and Bitwarden integration remain S-022 work, not shipped.
 
 ## Traceability
@@ -117,3 +120,25 @@ No runtime completion claimed by this document.
   errors. Transport resource limits and production adapters remain unverified.
 - Enrollment provisioning, BLE stream adapter,
   verifier IPC, Bitwarden changes, restart and recovery tests are still open.
+
+## Native session checkpoint — October 22, 2026
+
+- Thirty TLS/channel tests, twelve canonical-record tests and six mobile session
+  tests pass. The full workspace run passes 473 tests, with nine gated skips.
+- The channel rejects empty input and TLS close-notify, enforces 16 KiB chunks
+  and 64 KiB cumulative traffic per direction, and verifies negotiated hybrid
+  group, cipher and TLS version in addition to peer identity and ALPN.
+- UniFFI exports a mutex-owned single-use session with explicit cancellation.
+  It binds the response to its pending request and rejects late/repeated results.
+  Kotlin arrays are caller-owned; wiping the native buffer is not a guarantee
+  that every JVM/TLS copy is erased.
+- Four native Android ABIs and matching Kotlin bindings build. Android APKs and
+  JVM tests pass. Installed APKs preserve existing app data and pairing.
+- Pixel 7a/API 36: `VaultSessionInteropTest` passes an actual hybrid handshake
+  and bound response against the synthetic Rust loopback peer through an ADB
+  Unix-socket bridge. Five `NativeBindingSmokeTest` cases pass. The test bridge
+  was removed afterward; no Internet permission was added to the application.
+- This transport test used disposable identities and synthetic data, not BLE,
+  a real enrollment, or a Bitwarden secret. It does not close the runtime gates.
+- Clippy and formatting pass. `make lint` still fails on the same three
+  maintenance advisories, without new suppressions.

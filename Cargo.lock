@@ -2449,10 +2449,13 @@ dependencies = [
  "hex",
  "hkdf",
  "rand 0.8.6",
+ "rcgen",
+ "rustls",
  "sha2 0.11.0",
  "syauth-core",
  "thiserror",
  "uniffi",
+ "zeroize",
 ]
 
 [[package]]

@@ -13,10 +13,20 @@ import uniffi.syauth_mobile.oobCodeForBond
 import uniffi.syauth_mobile.parseInviteUri
 import uniffi.syauth_mobile.sessionUuidForBond
 import uniffi.syauth_mobile.verifyChallengeFrame
+import uniffi.syauth_mobile.VaultSession
 
 /** DEV-005: exercises the packaged native ABI without reading real bonds. */
 @RunWith(AndroidJUnit4::class)
 class NativeBindingSmokeTest {
+    @Test
+    fun vaultConstructorRejectsInvalidEnrollmentAcrossNativeBoundary() {
+        try {
+            VaultSession(byteArrayOf(), byteArrayOf(), byteArrayOf()).use { }
+            fail("untrusted enrollment must not create a vault session")
+        } catch (_: MobileException.VerifyFailed) {
+            // Typed rejection proves the new constructor ABI is packaged.
+        }
+    }
     @Test
     fun callbackOwnershipAndResponseBuffersRoundTrip() {
         // Synthetic framing fixture; this does not represent an approved request.

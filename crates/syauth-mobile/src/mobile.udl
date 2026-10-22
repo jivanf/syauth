@@ -85,3 +85,24 @@ dictionary Invite {
 callback interface FrameSigner {
   bytes sign(bytes message);
 };
+
+// S-022: each instance owns one fresh mutually authenticated hybrid connection.
+interface VaultSession {
+  [Throws=MobileError]
+  constructor(bytes host_certificate, bytes phone_certificate, bytes phone_key);
+  boolean is_ready();
+  [Throws=MobileError]
+  bytes take_outgoing();
+  [Throws=MobileError]
+  VaultRequest? receive(bytes data);
+  [Throws=MobileError]
+  void respond(bytes payload);
+  [Throws=MobileError]
+  void cancel();
+};
+
+dictionary VaultRequest {
+  u8 kind;
+  bytes binding;
+  bytes payload;
+};
