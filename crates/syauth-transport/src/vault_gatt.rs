@@ -1,5 +1,12 @@
 //! S-022 desktop GATT endpoint. TLS and biometric consent are separate layers.
 mod exchange;
+#[cfg(feature = "test-fake")]
+pub mod testkit;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
+
 use async_trait::async_trait;
 use bluer::{
     Adapter, Address, Uuid,
@@ -12,10 +19,6 @@ use bluer::{
     },
 };
 use futures::{FutureExt, StreamExt};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
-};
 use tokio::{
     sync::{Mutex, mpsc},
     task::JoinHandle,
@@ -33,6 +36,9 @@ const LINK_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis
 /// Admission or transaction failure; never an authorization result.
 #[derive(Debug, thiserror::Error)]
 pub enum VaultGattError {
+    /// The originating local request was cancelled.
+    #[error("vault exchange cancelled")]
+    Cancelled,
     /// TLS, framing, randomness or application binding validation failed.
     #[error("vault exchange rejected")]
     Protocol,

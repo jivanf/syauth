@@ -1,8 +1,65 @@
 // Journey: specs/journeys/JOURNEY-S-022-persistent-vault.md
 // Only the Bluetooth boundary is simulated; TLS and framing are real.
-use super::*;
 use syauth_core::{vault_ble::*, vault_channel::VaultChannel, vault_protocol::*, vault_tls};
 use zeroize::Zeroizing;
+
+use super::*;
+#[tokio::test(start_paused = true)]
+async fn cancellation_cleanup_is_bounded_by_grace_and_original_deadline() {
+    for (budget_ms, expected_ms) in [(100, 100), (60_000, 260)] {
+        let (_, server) = configs();
+        let (endpoint, _chars, packets) = ready_endpoint().await;
+        let captured = packets.lock().await;
+        let mut transaction = endpoint.begin().await.unwrap();
+        let start = tokio::time::Instant::now();
+        transaction.lease.deadline = start + std::time::Duration::from_millis(budget_ms);
+        let request = encode_message(1, &[1; 32], &binding_bytes(1, &[2; 32], &[3; 32], &[4; 32]), &[5; 32]).unwrap();
+        let cancel = tokio::time::sleep(std::time::Duration::from_millis(10));
+        assert!(matches!(
+            transaction.exchange_cancellable(server, request, cancel).await,
+            Err(VaultGattError::Cancelled)
+        ));
+        assert_eq!(start.elapsed(), std::time::Duration::from_millis(expected_ms));
+        assert!(captured.is_empty());
+    }
+}
+#[tokio::test]
+async fn cancellation_during_receive_sends_terminal_cancel_packet() {
+    let (_, server) = configs();
+    let (endpoint, _chars) = VaultGatt::build(Arc::new(AllowLink));
+    let (tx, mut rx) = mpsc::channel(PACKET_QUEUE_DEPTH);
+    *endpoint.state.writer.lock().await = Some(Box::new(RadioSink(tx)));
+    endpoint.state.active.store(true, Ordering::SeqCst);
+    let cancel = tokio::sync::Notify::new();
+    let request = encode_message(1, &[1; 32], &binding_bytes(1, &[2; 32], &[3; 32], &[4; 32]), &[5; 32]).unwrap();
+    let peer = async {
+        let token = parse_open(&rx.recv().await.unwrap()).unwrap();
+        cancel.notify_one();
+        let packet = tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(BleStream::new(token, 61).unwrap().accept(&packet).unwrap(), None);
+    };
+    let transaction = endpoint.begin().await.unwrap();
+    let (result, ()) = tokio::join!(transaction.exchange_cancellable(server, request, cancel.notified()), peer);
+    assert!(matches!(result, Err(VaultGattError::Cancelled)));
+}
+#[tokio::test]
+async fn cancellation_before_open_sends_no_radio_packets() {
+    let (_, server) = configs();
+    let (endpoint, _chars, packets) = ready_endpoint().await;
+    let request = encode_message(1, &[1; 32], &binding_bytes(1, &[2; 32], &[3; 32], &[4; 32]), &[5; 32]).unwrap();
+    let result = endpoint
+        .begin()
+        .await
+        .unwrap()
+        .exchange_cancellable(server, request, async {})
+        .await;
+    assert!(matches!(result, Err(VaultGattError::Cancelled)));
+    assert!(packets.lock().await.is_empty());
+    assert!(endpoint.begin().await.is_ok());
+}
 #[tokio::test]
 async fn response_kind_cannot_start_desktop_exchange() {
     let (_, server) = configs();
@@ -68,7 +125,13 @@ impl NotifySink for RadioSink {
             .map_err(|_| std::io::ErrorKind::BrokenPipe.into())
     }
 }
-async fn phone(endpoint: Arc<VaultGatt>, mut packets: mpsc::Receiver<Vec<u8>>, config: Arc<rustls::ClientConfig>, reply: Reply) {
+async fn phone(
+    endpoint: Arc<VaultGatt>,
+    mut packets: mpsc::Receiver<Vec<u8>>,
+    config: Arc<rustls::ClientConfig>,
+    reply: Reply,
+    cancel_after_response: Option<Arc<tokio::sync::Notify>>,
+) {
     let opening = packets.recv().await.unwrap();
     let mut stream = BleStream::new(parse_open(&opening).unwrap(), 61).unwrap();
     let client = rustls::ClientConnection::new(config, "host.invalid".try_into().unwrap()).unwrap();
@@ -107,6 +170,11 @@ async fn phone(endpoint: Arc<VaultGatt>, mut packets: mpsc::Receiver<Vec<u8>>, c
                 endpoint.state.ingress(Address::default(), packet).await.unwrap();
             }
             // Keep the notification subscription alive until the desktop finishes.
+            if let Some(cancel) = &cancel_after_response {
+                cancel.notify_one();
+                let packet = packets.recv().await.unwrap();
+                assert_eq!(stream.accept(&packet).unwrap(), None);
+            }
             while packets.recv().await.is_some() {}
             return;
         }
@@ -116,12 +184,22 @@ async fn run_exchange(reply: Reply) -> Result<Zeroizing<Vec<u8>>, VaultGattError
     run_operation(1, reply).await
 }
 async fn run_operation(kind: u8, reply: Reply) -> Result<Zeroizing<Vec<u8>>, VaultGattError> {
+    run_cancellable_operation(kind, reply, false).await
+}
+async fn run_cancellable_operation(kind: u8, reply: Reply, cancel_after_response: bool) -> Result<Zeroizing<Vec<u8>>, VaultGattError> {
     let (client, server) = configs();
     let (endpoint, _chars) = VaultGatt::build(Arc::new(AllowLink));
     let (tx, rx) = mpsc::channel(PACKET_QUEUE_DEPTH);
     *endpoint.state.writer.lock().await = Some(Box::new(RadioSink(tx)));
     endpoint.state.active.store(true, Ordering::SeqCst);
-    let peer = tokio::spawn(phone(endpoint.clone(), rx, client, reply));
+    let cancel = Arc::new(tokio::sync::Notify::new());
+    let peer = tokio::spawn(phone(
+        endpoint.clone(),
+        rx,
+        client,
+        reply,
+        cancel_after_response.then(|| cancel.clone()),
+    ));
     let request: Zeroizing<Vec<u8>> = encode_message(
         kind,
         &[1; 32],
@@ -130,9 +208,12 @@ async fn run_operation(kind: u8, reply: Reply) -> Result<Zeroizing<Vec<u8>>, Vau
     )
     .unwrap();
     let transaction = endpoint.begin().await.unwrap();
-    let payload = tokio::time::timeout(std::time::Duration::from_secs(5), transaction.exchange(server, request))
-        .await
-        .unwrap();
+    let payload = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transaction.exchange_cancellable(server, request, cancel.notified()),
+    )
+    .await
+    .unwrap();
     endpoint.state.invalidate().await;
     peer.await.unwrap();
     payload
@@ -160,6 +241,13 @@ async fn real_hybrid_exchange_rejects_replayed_response_fragment() {
 #[tokio::test]
 async fn real_hybrid_unwrap_returns_bound_synthetic_key() {
     assert_eq!(run_operation(2, Reply::Valid).await.unwrap().as_slice(), &[6; 32]);
+}
+#[tokio::test]
+async fn cancellation_wins_over_a_ready_authenticated_response() {
+    assert!(matches!(
+        run_cancellable_operation(2, Reply::Valid, true).await,
+        Err(VaultGattError::Cancelled)
+    ));
 }
 #[tokio::test]
 async fn malformed_handshake_releases_no_application_request() {

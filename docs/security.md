@@ -17,17 +17,18 @@ frames or use the public-input `bond_key_from_pubkeys` output as an encryption
 secret. Do not persist an unprotected vault key through Bitwarden's upstream
 Linux Secret Service option as a substitute.
 
-October 22 verification: 16 shared-channel tests pass (including actual hybrid
-handshakes, certificate substitution, downgrade, tampering, replay and fragmented
-input); the Rust workspace tests pass and the ARM64 Android library builds.
-On the Pixel 7a, the StrongBox capability probe and production key creator reject
-use without authentication and expose no exportable AES bytes. Successful
-biometric encryption/decryption, real BLE transport and restart unlock remain
-unverified. The test key is deleted in a finally block; no vault data is used.
+Synthetic tests now exercise hybrid TLS, bounded BLE framing, Unix-socket
+authorization and cancellation. Earlier Pixel 7a tests exercised StrongBox
+biometric encryption/decryption with disposable test data. Neither those tests
+nor the simulated-radio service tests prove live persistent Bitwarden unlock;
+enrollment, deployment, restart and recovery gates remain open. See the S-022
+journey for checkpoint-specific evidence.
 
-`make lint` is not green: the dependency advisory gate reports unmaintained
-`basic-toml` (via UniFFI 0.29.5), `zbus_names`, `zvariant`, and `zvariant_derive`
-(via Secret Service/zbus 5). These are maintenance advisories, not evidence of an
-exploited vulnerability. No advisory ignore was added. UniFFI is explicitly
-pinned by SPEC §3.3 line 136; replacing that pin requires the repository's
-spec-change approval procedure before regenerating Android bindings.
+UniFFI was upgraded to the approved exact 0.32.2 runtime/generator pair, and the
+vendored Askama patch removes basic-toml (see the FFI upgrade audit). The three
+Secret Service/zbus 5 maintenance advisories remain unresolved, without ignores.
+The October 23 audit additionally identified RUSTSEC-2026-0385 (ctutils mask
+generation) and RUSTSEC-2026-0386 (Tokio AsyncFd I/O safety). The lockfile updates
+ctutils to 0.4.4 and Tokio to 1.53.3, the advisory-listed fixed versions. These
+source dependency updates do not patch already installed binaries; rebuild and
+deployment verification are required before treating the device as updated.

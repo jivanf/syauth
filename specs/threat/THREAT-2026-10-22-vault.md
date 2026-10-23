@@ -110,8 +110,13 @@ that are logged with Debug. It rejects unsupported sizes before payload reads,
 owns sensitive buffers with Zeroizing, emits no backend diagnostics and gives
 failure responses no payload. Client decoding checks success sizes against the
 requested operation. These are library-boundary mitigations for V4/V5 only.
-Root-owned enrollment loading, listener permissions/concurrency, cancellation
-propagation, actual BLE/IPC wiring and native Bitwarden integration remain open;
+The root-owned metadata loader is implemented separately, without live provisioning.
+`VaultService` connects socket authorization to the actual hybrid TLS exchange;
+synthetic integration tests simulate only the radio and phone approval. Extra input
+and write-half closure cancel without response payload. Transport tests prove
+cancellation wins a queued valid response and cleanup respects both deadlines.
+Listener permissions/concurrency, live enrollment and BLE/IPC registration,
+phone approval wiring and native Bitwarden integration remain open;
 the findings are not closed and this is not deployment authorization.
 
 No protection against a compromised endpoint after authorized unlock; no secure

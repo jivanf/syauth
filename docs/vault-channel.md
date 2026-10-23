@@ -155,8 +155,12 @@ the success size for its requested operation. All payload buffers are wiping
 owners, with no Debug/serialization logging surface. Headers and transfer sizes
 are public metadata; never include backend diagnostics in protocol errors.
 The caller keeps its write half open while awaiting a reply. Any additional byte
-or connection closure cancels the pending operation. Socket registration,
-concurrency/timeout enforcement and integration remain S-022 runtime gates.
+or connection closure cancels the pending operation. `VaultService` now enforces
+this contract on an owned Unix socket, including the three-second response-write
+deadline. Cancellation is polled before a ready authenticated response and returns
+no payload. Transport cleanup attempts a CANCEL frame for at most 250 ms, never
+beyond the original transaction deadline; radio delivery is not guaranteed.
+Socket registration, listener concurrency and live integration remain S-022 gates.
 
 ### Canonical application records (S-022)
 

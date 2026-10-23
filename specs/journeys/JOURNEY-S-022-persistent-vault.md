@@ -265,3 +265,22 @@ No runtime completion claimed by this document.
   and no live phone or vault operation was performed for this checkpoint.
 - Provisioning, durable secret-backend initialization, service registration,
   phone coordinator and Bitwarden/restart/recovery verification remain open.
+
+## Request cancellation checkpoint — October 23, 2026
+
+- `VaultService` owns one Unix socket, authorizes its kernel UID/account and
+  forwards a fresh canonical request through the actual hybrid TLS exchange.
+  It bounds response writes and never logs sensitive request/response contents.
+- Extra local bytes or write-half closure cancel the pending request without
+  returning payload. Cancellation wins a ready-response race. Cleanup attempts
+  a routing-only CANCEL for at most 250 ms within the original deadline; radio
+  delivery remains best effort, with the phone deadline as fallback.
+- Real socket integration tests exercise authenticated success and both local
+  cancellation paths. The radio fixture is feature-gated and has no runtime
+  selection path. Unauthorized UID tests produce denial without radio traffic.
+- These tests do not prove live Bluetooth, hardware approval, listener deployment
+  or Bitwarden restart behavior. Those S-022 acceptance gates remain open.
+- Verification: 541 workspace tests pass with nine gated skips, including the
+  updated ctutils 0.4.4 and Tokio 1.53.3 dependencies. Clippy and formatting pass.
+  The two new security advisories are cleared; the three documented zbus 5
+  maintenance advisories still fail the lint gate. No updated binary was deployed.

@@ -94,5 +94,5 @@ zeroize = "1"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "aws_lc_rs"] }
 # Full feature set for tests so we can use `#[tokio::test(flavor = ...)]`,
 # `tokio::time::pause`, etc., should we ever need them.
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["full", "test-util"] }
 
