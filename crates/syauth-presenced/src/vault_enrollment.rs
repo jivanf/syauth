@@ -65,6 +65,31 @@ fn validate_metadata(value: &EnrollmentMetadata) -> Result<(), EnrollmentError> 
 }
 
 impl EnrollmentMetadata {
+    /// Restore a systemd runtime credential into root's kernel session keyring.
+    /// The caller must provision it with LoadCredentialEncrypted, never plaintext storage.
+    // SPEC-DEVIATION: §3.2 D6 — DEV-006 encrypted boot identity — see docs/known-gaps.md
+    pub fn restore_tls_credential(&self, path: &Path) -> Result<rustls::ServerConfig, EnrollmentError> {
+        if !nix::unistd::geteuid().is_root() {
+            return Err(EnrollmentError);
+        }
+        check_ancestors(path)?;
+        let key = read_private_file(path, ROOT_UID)?;
+        let secrets = syauth_core::secrets::KernelKeyring::open().map_err(|_| EnrollmentError)?;
+        self.restore_key(&secrets, key)
+    }
+    // SPEC-DEVIATION: §3.2 D6 — DEV-006 boot identity restoration — see docs/known-gaps.md
+    fn restore_key(
+        &self,
+        secrets: &dyn syauth_core::KeyStore,
+        key: zeroize::Zeroizing<Vec<u8>>,
+    ) -> Result<rustls::ServerConfig, EnrollmentError> {
+        self.tls_with_key(key.clone())?;
+        if secrets.get(&self.host_key_id()).map_err(|_| EnrollmentError)?.is_some() {
+            return self.prepare_tls(secrets);
+        }
+        secrets.put(&self.host_key_id(), &key).map_err(|_| EnrollmentError)?;
+        self.prepare_tls(secrets)
+    }
     /// Fixed namespace for the host identity's secret-backend entry; never a path.
     pub fn host_key_id(&self) -> String {
         format!("vault-tls-host:{}", hex::encode(self.host))
@@ -73,13 +98,16 @@ impl EnrollmentMetadata {
     /// Build the mandatory TLS policy using an existing secret-backend identity.
     /// Missing keys fail closed; this never generates or saves a replacement.
     pub fn prepare_tls(&self, secrets: &dyn syauth_core::KeyStore) -> Result<rustls::ServerConfig, EnrollmentError> {
-        validate_metadata(self)?;
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add(self.phone_certificate.clone().into()).map_err(|_| EnrollmentError)?;
-        let mut secret = secrets
+        let secret = secrets
             .get(&self.host_key_id())
             .map_err(|_| EnrollmentError)?
             .ok_or(EnrollmentError)?;
+        self.tls_with_key(secret)
+    }
+    fn tls_with_key(&self, mut secret: zeroize::Zeroizing<Vec<u8>>) -> Result<rustls::ServerConfig, EnrollmentError> {
+        validate_metadata(self)?;
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(self.phone_certificate.clone().into()).map_err(|_| EnrollmentError)?;
         let key = rustls::pki_types::PrivatePkcs8KeyDer::from(std::mem::take(&mut *secret));
         syauth_core::vault_tls::server_config(roots, vec![self.host_certificate.clone().into()], key.into()).map_err(|_| EnrollmentError)
     }
@@ -109,7 +137,7 @@ pub(crate) fn check_ancestors(path: &Path) -> Result<(), EnrollmentError> {
     Ok(())
 }
 
-fn read_private_file(path: &Path, owner: u32) -> Result<Vec<u8>, EnrollmentError> {
+fn read_private_file(path: &Path, owner: u32) -> Result<zeroize::Zeroizing<Vec<u8>>, EnrollmentError> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -124,7 +152,8 @@ fn read_private_file(path: &Path, owner: u32) -> Result<Vec<u8>, EnrollmentError
     {
         return Err(EnrollmentError);
     }
-    let mut bytes = Vec::new();
+    // Reserve the entire bounded read so growth cannot leave old secret allocations behind.
+    let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(MAX_METADATA_BYTES + 1));
     file.take(MAX_METADATA_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| EnrollmentError)?;
@@ -138,6 +167,22 @@ fn read_private_file(path: &Path, owner: u32) -> Result<Vec<u8>, EnrollmentError
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    struct RejectingStore(bool);
+    impl syauth_core::KeyStore for RejectingStore {
+        fn put(&self, _: &str, _: &[u8]) -> Result<(), syauth_core::SecretError> {
+            Err(syauth_core::SecretError::NotImplemented)
+        }
+        fn get(&self, _: &str) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, syauth_core::SecretError> {
+            if self.0 {
+                Err(syauth_core::SecretError::NotImplemented)
+            } else {
+                Ok(None)
+            }
+        }
+        fn remove(&self, _: &str) -> Result<(), syauth_core::SecretError> {
+            Err(syauth_core::SecretError::NotImplemented)
+        }
+    }
 
     // Journey: specs/journeys/JOURNEY-S-022-persistent-vault.md
     #[test]
@@ -154,11 +199,36 @@ mod tests {
             ..fixture()
         };
         let secrets = syauth_core::InMemoryKeyStore::new();
+        for reject_read in [true, false] {
+            assert!(
+                metadata
+                    .restore_key(&RejectingStore(reject_read), zeroize::Zeroizing::new(key.serialize_der()))
+                    .is_err()
+            );
+        }
         assert!(metadata.prepare_tls(&secrets).is_err());
+        assert!(metadata.restore_key(&secrets, zeroize::Zeroizing::new(key.serialize_der())).is_ok());
+        assert!(metadata.restore_key(&secrets, zeroize::Zeroizing::new(key.serialize_der())).is_ok());
+        assert!(metadata.prepare_tls(&secrets).is_ok());
+        assert!(metadata.restore_key(&secrets, zeroize::Zeroizing::new(vec![1; 32])).is_err());
+        assert!(metadata.prepare_tls(&secrets).is_ok());
+        secrets.remove(&metadata.host_key_id()).unwrap();
         secrets.put(&metadata.host_key_id(), &key.serialize_der()).unwrap();
         assert!(metadata.prepare_tls(&secrets).is_ok());
         let other_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ED25519).unwrap();
+        assert!(
+            metadata
+                .restore_key(&secrets, zeroize::Zeroizing::new(other_key.serialize_der()))
+                .is_err()
+        );
+        assert!(metadata.prepare_tls(&secrets).is_ok());
         secrets.put(&metadata.host_key_id(), &other_key.serialize_der()).unwrap();
+        assert!(metadata.prepare_tls(&secrets).is_err());
+        assert!(
+            metadata
+                .restore_key(&secrets, zeroize::Zeroizing::new(key.serialize_der()))
+                .is_err()
+        );
         assert!(metadata.prepare_tls(&secrets).is_err());
         secrets.put(&metadata.host_key_id(), &[1; 32]).unwrap();
         assert!(metadata.prepare_tls(&secrets).is_err());
@@ -262,6 +332,9 @@ mod tests {
     }
     #[test]
     fn enrollment_paths_require_safe_absolute_root_owned_ancestors() {
+        for path in ["relative/key", "/tmp/key", "/etc/../key", "/etc/syauth-missing-credential"] {
+            assert!(fixture().restore_tls_credential(Path::new(path)).is_err());
+        }
         assert!(check_ancestors(Path::new("relative/record")).is_err());
         assert!(check_ancestors(Path::new("/tmp/record")).is_err());
         assert!(check_ancestors(Path::new("/etc/../record")).is_err());
@@ -274,7 +347,8 @@ mod tests {
         std::fs::write(&path, b"{}").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         let uid = nix::unistd::geteuid().as_raw();
-        assert_eq!(read_private_file(&path, uid).unwrap(), b"{}");
+        let bytes: zeroize::Zeroizing<Vec<u8>> = read_private_file(&path, uid).unwrap();
+        assert_eq!(bytes.as_slice(), b"{}");
         std::fs::write(&path, vec![0; MAX_METADATA_BYTES + 1]).unwrap();
         assert!(read_private_file(&path, uid).is_err());
     }

@@ -18,7 +18,31 @@
 
 ## Open deviations
 
-_(none — all DEV-NNN rows are closed)_
+### `DEV-006` — encrypted boot credential for the vault TLS identity (2026-10-23)
+
+**SPEC clause:** §3.2 D6, line 124: "Linux: kernel keyring via
+`linux-keyutils` crate, fallback `libsecret`."
+
+**Authorization:** User answered "Approve encrypted systemd credential" to
+question `call_79d974390d964f31b5be2b2d67be9161`, explicitly approving a root-only
+encrypted systemd credential restoring the desktop TLS identity into the kernel
+keyring at boot. No usable TPM was confirmed; root compromise can recover this
+identity. Approval does not authorize storing raw vault keys or exporting the
+phone's hardware key, and does not remove fresh biometric approval.
+
+**Behavior:** systemd decrypts the host-bound credential into its protected runtime
+credential directory. The verifier validates root ownership, permissions, bounds
+and certificate/key consistency before restoring the identity to the kernel
+keyring. Missing or invalid credentials must fail closed, never generate a new
+identity or fall back to a plaintext on-disk key.
+
+**Source / commit:** `crates/syauth-presenced/src/vault_enrollment.rs`; implementation
+commit recorded after verification. Runtime wiring and deployment remain open.
+
+**Closure condition:** Replace this approved boot storage extension with a
+specified and verified hardware-backed desktop identity backend, or formally
+revise D6 to include the approved storage contract. This row remains open until
+that decision; passing loader tests does not close deployment or S-022.
 
 ---
 

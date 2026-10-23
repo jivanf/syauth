@@ -300,3 +300,25 @@ No runtime completion claimed by this document.
 - Verification: all 554 workspace tests pass with nine gated skips; Clippy and
   formatting pass. The dependency gate still fails the three existing zbus 5
   maintenance advisories. No service, socket, enrollment or APK was installed.
+
+## Approved boot identity restoration — October 23, 2026
+
+DEV-006 records explicit approval for an encrypted systemd boot credential.
+Implementation target: `vault_enrollment.rs` restores a validated TLS identity
+from a protected systemd runtime credential into the existing kernel keyring.
+No phone hardware key or plaintext vault key enters this credential.
+
+Acceptance tests must cover a matching key, malformed/mismatched identity,
+missing and oversized credential, wrong owner, unsafe permissions, symlink,
+hardlink, FIFO, storage failure and repeated restoration. A rejected credential
+must not replace an existing key. Existing file-boundary tests remain required.
+Boot wiring, encryption provisioning, restart and live BLE verification remain
+separate acceptance gates; loader tests alone cannot close S-022.
+
+Implemented the root-only loader and validated restoration seam. The existing
+eight enrollment tests now also cover valid/repeated restoration, invalid and
+certificate-mismatched keys, conflicting stored identities, backend read/write
+failure and rejection through the public credential entry point. The file reader
+uses a preallocated wiping buffer to avoid leaving secret bytes in old growth
+allocations. Workspace verification passes 554 tests with nine gated skips;
+these tests do not exercise systemd decryption or a real boot into the keyring.

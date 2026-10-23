@@ -43,6 +43,30 @@ stored in the JSON file or silently regenerated. Enrollment provisioning and
 durable secret-backend initialization are still open runtime requirements. This
 loader/API description is not a completed setup procedure.
 
+### Approved encrypted boot identity (DEV-006)
+
+On October 23 the user approved a root-only encrypted systemd credential for the
+desktop TLS identity. `EnrollmentMetadata::restore_tls_credential` now provides
+the loader: it requires root, validates the ancestor chain and private regular
+file, reads at most 64 KiB into a wiping owner, and verifies the key against the
+enrolled certificates before putting it in the kernel session keyring. A matching
+existing identity is reused; a conflicting existing identity is not overwritten.
+Read/write failures return an opaque error and do not select a fallback backend.
+
+Deployment must supply this file using `LoadCredentialEncrypted=` and isolate the
+daemon's session keyring with `KeyringMode=private`. The loader receives the
+decrypted runtime file; it cannot independently prove how systemd provisioned it.
+Do not configure `LoadCredential=` with a plaintext disk key. The encrypted source
+and systemd host encryption key must be root-only. No usable TPM is confirmed on
+the original host, so host-bound encryption does not resist root compromise or
+theft of both encrypted credential and host encryption key.
+
+Only the desktop TLS identity belongs here, never a master password, raw vault
+key or phone hardware key. Fresh phone biometric approval remains mandatory.
+Provisioning, service wiring and actual boot restoration are not yet verified;
+the loader tests use synthetic identities and substitute the storage boundary.
+See [DEV-006](known-gaps.md) for the approval and closure conditions.
+
 Use Rustls TLS 1.3 with the AWS-LC provider, restricted to X25519MLKEM768 and
 TLS_CHACHA20_POLY1305_SHA256. TLS authenticates the transcript and record sequence;
 do not implement a second hybrid combiner or derive encryption from signatures.

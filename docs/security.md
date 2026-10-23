@@ -24,6 +24,15 @@ nor the simulated-radio service tests prove live persistent Bitwarden unlock;
 enrollment, deployment, restart and recovery gates remain open. See the S-022
 journey for checkpoint-specific evidence.
 
+DEV-006 explicitly authorizes an encrypted systemd boot credential for the
+desktop TLS identity, restored into the root service's private kernel keyring.
+This is not hardware-backed storage on the current desktop: root, or an attacker
+with both the encrypted credential and systemd host encryption key, can recover
+the TLS identity. The phone's hardware vault key remains non-exportable and
+fresh biometric authorization remains required. The credential loader validates
+the enrolled certificate before storage, rejects conflicting existing identities,
+and wipes its file buffer. It does not yet establish deployed boot persistence.
+
 UniFFI was upgraded to the approved exact 0.32.2 runtime/generator pair, and the
 vendored Askama patch removes basic-toml (see the FFI upgrade audit). The three
 Secret Service/zbus 5 maintenance advisories remain unresolved, without ignores.
