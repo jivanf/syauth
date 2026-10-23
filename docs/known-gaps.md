@@ -36,8 +36,8 @@ and certificate/key consistency before restoring the identity to the kernel
 keyring. Missing or invalid credentials must fail closed, never generate a new
 identity or fall back to a plaintext on-disk key.
 
-**Source / commit:** `crates/syauth-presenced/src/vault_enrollment.rs`; implementation
-commit recorded after verification. Runtime wiring and deployment remain open.
+**Source / commit:** `crates/syauth-presenced/src/vault_enrollment.rs`;
+`73dbea4` introduces the approved loader. Runtime wiring and deployment remain open.
 
 **Closure condition:** Replace this approved boot storage extension with a
 specified and verified hardware-backed desktop identity backend, or formally

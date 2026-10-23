@@ -322,3 +322,6 @@ failure and rejection through the public credential entry point. The file reader
 uses a preallocated wiping buffer to avoid leaving secret bytes in old growth
 allocations. Workspace verification passes 554 tests with nine gated skips;
 these tests do not exercise systemd decryption or a real boot into the keyring.
+Clippy and formatting pass. `make lint` still fails only the three documented
+maintenance advisories (RUSTSEC-2026-0370/0371/0372), with no new ignore rules.
+Implementation commit: `73dbea4`. No deployed service or phone app was changed.
