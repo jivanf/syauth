@@ -91,7 +91,7 @@ impl EnrollmentMetadata {
     }
 }
 
-fn check_ancestors(path: &Path) -> Result<(), EnrollmentError> {
+pub(crate) fn check_ancestors(path: &Path) -> Result<(), EnrollmentError> {
     use std::path::Component;
     if !path.is_absolute()
         || path.file_name().is_none()

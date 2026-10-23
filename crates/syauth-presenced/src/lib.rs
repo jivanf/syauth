@@ -19,6 +19,7 @@ pub mod vault_authorization;
 pub mod vault_enrollment;
 pub mod vault_ipc;
 pub mod vault_service;
+pub mod vault_socket;
 
 pub use audit::{AUDIT_FIELD_SEPARATOR, AUDIT_FSYNC_EVERY, AUDIT_LOG_FILE_MODE, AuditLog, AuditRecord};
 pub use lock::{LockError, PidFileLock};

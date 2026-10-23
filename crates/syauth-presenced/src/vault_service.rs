@@ -10,6 +10,8 @@ use crate::{
 };
 
 const RESPONSE_WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+/// Hard cap on accepted per-enrollment request handlers, including idle callers.
+pub const MAX_CONNECTIONS: usize = 8;
 
 /// One immutable enrollment's authorized local-to-phone path.
 /// Constructor inputs must come from the same confirmed root-owned enrollment.
@@ -17,35 +19,89 @@ pub struct VaultService {
     enrollment: TrustedEnrollment,
     endpoint: Arc<VaultGatt>,
     tls: Arc<rustls::ServerConfig>,
+    revoked: tokio::sync::watch::Sender<bool>,
+}
+struct RevokeOnDrop<'a>(&'a VaultService);
+impl Drop for RevokeOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.revoke();
+    }
 }
 impl VaultService {
+    /// Serve a pre-bound socket whose protected path and permissions the caller
+    /// has verified. Revocation closes the listener; it never removes its path.
+    pub async fn serve_listener(self: Arc<Self>, listener: tokio::net::UnixListener) -> Result<(), VaultIpcError> {
+        let _revoke_on_exit = RevokeOnDrop(&self);
+        let mut revoked = self.revoked.subscribe();
+        let mut requests = tokio::task::JoinSet::new();
+        loop {
+            let (stream, _) = tokio::select! { biased;
+                _ = revoked.wait_for(|value| *value) => break,
+                _ = requests.join_next(), if !requests.is_empty() => continue,
+                result = listener.accept() => result.map_err(|_| VaultIpcError::Io)?,
+            };
+            if requests.len() < MAX_CONNECTIONS {
+                let service = self.clone();
+                requests.spawn(async move { service.serve_connection(stream).await });
+            }
+        }
+        drop(listener);
+        while requests.join_next().await.is_some() {}
+        Ok(())
+    }
     /// Bind trusted metadata, its radio endpoint and pinned TLS configuration.
     pub fn new(enrollment: TrustedEnrollment, endpoint: Arc<VaultGatt>, tls: Arc<rustls::ServerConfig>) -> Self {
-        Self { enrollment, endpoint, tls }
+        Self {
+            enrollment,
+            endpoint,
+            tls,
+            revoked: tokio::sync::watch::channel(false).0,
+        }
+    }
+    /// Permanently disable this enrollment instance and signal pending requests.
+    pub fn revoke(&self) {
+        self.revoked.send_replace(true);
     }
     /// Handle exactly one owned socket. Ok means handled, not authenticated.
     /// The caller must bound listener concurrency and verify listener ownership.
     pub async fn serve_connection(&self, mut stream: UnixStream) -> Result<(), VaultIpcError> {
+        if *self.revoked.borrow() {
+            return Ok(());
+        }
         if let Some(response) = self.process(&mut stream).await {
-            tokio::time::timeout(RESPONSE_WRITE_TIMEOUT, write_response(&mut stream, &response))
-                .await
-                .map_err(|_| VaultIpcError::Io)??;
+            let mut revoked = self.revoked.subscribe();
+            tokio::select! { biased;
+                _ = revoked.wait_for(|value| *value) => {},
+                result = tokio::time::timeout(RESPONSE_WRITE_TIMEOUT, write_response(&mut stream, &response)) => { result.map_err(|_| VaultIpcError::Io)??; }
+            }
         }
         Ok(())
     }
     async fn process(&self, stream: &mut UnixStream) -> Option<LocalResponse> {
-        let request = match self.enrollment.read_authorized(stream).await {
+        let mut revoked = self.revoked.subscribe();
+        let authorized = tokio::select! { biased;
+            _ = revoked.wait_for(|value| *value) => return None,
+            result = self.enrollment.read_authorized(stream) => result,
+        };
+        let request = match authorized {
             Ok(request) => request,
             Err(AuthorizationError::Unavailable) => return Some(LocalResponse::Unavailable),
             Err(_) => return Some(LocalResponse::Denied),
         };
-        let transaction = match self.endpoint.begin().await {
+        let reservation = tokio::select! { biased;
+            _ = revoked.wait_for(|value| *value) => return None,
+            result = self.endpoint.begin() => result,
+        };
+        let transaction = match reservation {
             Ok(transaction) => transaction,
             Err(_) => return Some(LocalResponse::Unavailable),
         };
         let cancelled = async {
             let mut byte = [0];
-            let _ = stream.read(&mut byte).await;
+            tokio::select! { biased;
+                _ = revoked.wait_for(|value| *value) => {},
+                _ = stream.read(&mut byte) => {},
+            }
         };
         match transaction.exchange_cancellable(self.tls.clone(), request, cancelled).await {
             Ok(payload) => Some(LocalResponse::Success(payload)),
@@ -57,7 +113,7 @@ impl VaultService {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use syauth_transport::vault_gatt::testkit::TestVaultRadio;
     use tokio::{io::AsyncReadExt, net::UnixStream};
 
@@ -83,7 +139,7 @@ mod tests {
         );
     }
 
-    fn test_config() -> std::sync::Arc<rustls::ServerConfig> {
+    pub(crate) fn test_config() -> std::sync::Arc<rustls::ServerConfig> {
         let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ED25519).unwrap();
         let cert = rcgen::CertificateParams::new(vec!["host.invalid".into()])
             .unwrap()

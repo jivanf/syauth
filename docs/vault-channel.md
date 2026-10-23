@@ -160,7 +160,19 @@ this contract on an owned Unix socket, including the three-second response-write
 deadline. Cancellation is polled before a ready authenticated response and returns
 no payload. Transport cleanup attempts a CANCEL frame for at most 250 ms, never
 beyond the original transaction deadline; radio delivery is not guaranteed.
-Socket registration, listener concurrency and live integration remain S-022 gates.
+`VaultService::serve_listener` caps handlers at eight and closes excess accepted
+connections. Its monotonic `revoke()` cancels current work and rejects subsequent
+requests on that instance. Stopping the listener revokes the instance; normal
+revocation drains workers, while abrupt task termination may skip radio cleanup.
+This is not durable revocation: enrollment removal must be persisted separately.
+
+`VaultSocket` requires root and root-owned, non-writable ancestors. It assigns
+the socket to the enrolled UID with mode 0600, refuses existing entries and
+removes only its own device/inode on exit. Do not reuse `/run/syauth/auth.sock`
+or loosen the PAM directory's permissions. The vault socket needs a separate
+root-controlled directory that the enrolled user can traverse. The native client
+must verify root peer credentials before sending material. Daemon registration,
+durable enrollment and live integration remain S-022 gates.
 
 ### Canonical application records (S-022)
 

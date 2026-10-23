@@ -284,3 +284,19 @@ No runtime completion claimed by this document.
   updated ctutils 0.4.4 and Tokio 1.53.3 dependencies. Clippy and formatting pass.
   The two new security advisories are cleared; the three documented zbus 5
   maintenance advisories still fail the lint gate. No updated binary was deployed.
+
+## Listener lifecycle checkpoint — October 23, 2026
+
+- `VaultService` now owns a bounded listener loop with at most eight handlers.
+  An idle caller does not block another request; excess connections close.
+  Revocation cancels incomplete reads, reservations and phone exchanges, wins
+  the tested authenticated-response race and disables the instance permanently.
+- `VaultSocket` validates root-owned ancestors, requires root, sets mode 0600
+  and the enrolled UID, refuses existing entries and cleans up by device/inode.
+  Filesystem tests use private temporary paths; deployment ownership is unproven.
+- [Lifecycle threat review](../threat/THREAT-2026-10-23-vault-lifecycle.md) keeps
+  V4/V5 open. The current daemon is unchanged. Persistent enrollment removal,
+  runtime registration, boot-storage setup and device/client verification remain.
+- Verification: all 554 workspace tests pass with nine gated skips; Clippy and
+  formatting pass. The dependency gate still fails the three existing zbus 5
+  maintenance advisories. No service, socket, enrollment or APK was installed.
