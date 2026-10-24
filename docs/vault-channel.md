@@ -67,6 +67,21 @@ Provisioning, service wiring and actual boot restoration are not yet verified;
 the loader tests use synthetic identities and substitute the storage boundary.
 See [DEV-006](known-gaps.md) for the approval and closure conditions.
 
+Host verification on October 23 used disposable synthetic text, not an identity
+or vault key. `systemd-creds encrypt --with-key=host --name=syauth-vault-test`
+fed two successive transient root services with `LoadCredentialEncrypted=` and
+`KeyringMode=private`. Both services received the expected value; the runtime
+file was UID 0, mode 0400, with one link. Loading that same encrypted source under
+a different credential name failed before executing the service, with
+`243/CREDENTIALS` and an embedded-name mismatch. The synthetic encrypted file
+and temporary directory were deleted after the checks.
+
+Systemd warned that `/var/lib/systemd/credential.secret` is not on encrypted
+media. This confirms the host-key exposure limitation above; it is not a TPM
+substitute. These checks prove systemd delivery across fresh service starts,
+not machine reboot, enrolled TLS restoration, or live phone unlock. No running
+syauth service configuration was changed by this probe.
+
 Use Rustls TLS 1.3 with the AWS-LC provider, restricted to X25519MLKEM768 and
 TLS_CHACHA20_POLY1305_SHA256. TLS authenticates the transcript and record sequence;
 do not implement a second hybrid combiner or derive encryption from signatures.
