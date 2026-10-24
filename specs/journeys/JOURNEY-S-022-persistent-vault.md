@@ -325,3 +325,24 @@ these tests do not exercise systemd decryption or a real boot into the keyring.
 Clippy and formatting pass. `make lint` still fails only the three documented
 maintenance advisories (RUSTSEC-2026-0370/0371/0372), with no new ignore rules.
 Implementation commit: `73dbea4`. No deployed service or phone app was changed.
+
+## Updated Pixel deployment and synthetic verification — October 23, 2026
+
+Built all four native Android ABIs and regenerated Kotlin bindings from source
+at `d27d1ff`, then built the debug app/test APKs and ran the Gradle unit-test
+target successfully. Installed both APKs with `adb install -r` on the paired
+Pixel 7a; no uninstall or data clear was performed.
+
+- APK SHA-256: `4589bd4d1307e53d1f0ad7a4257ffd406eb10b1abd886231caa3c1599abe55d4`.
+- AAR SHA-256: `30da315c6b0ab6c918bf3def6c7d462c9dbb3ec0c3b816b39216f200bc1bf690`.
+- Four hardware capability tests passed on the updated app.
+- The user explicitly approved four prompts labelled "syauth security test".
+  The biometric roundtrip test passed: valid encryption/decryption succeeded;
+  wrong associated data and modified ciphertext were rejected.
+- Native BLE-framed hybrid TLS interop passed on Android and the Rust fixture.
+  This used the ADB bridge, not Bluetooth radio. The bridge was removed afterward.
+
+All payloads and hardware aliases were disposable test data; no Bitwarden vault
+material was used. Instrumentation stopped the app's background process, so the
+app was reopened after testing. Desktop daemon deployment, enrollment, Android
+approval coordination, live BLE and restart/recovery acceptance remain open.
