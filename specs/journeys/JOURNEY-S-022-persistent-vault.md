@@ -348,6 +348,22 @@ Clippy and formatting pass. `make lint` still fails only the three documented
 maintenance advisories (RUSTSEC-2026-0370/0371/0372), with no new ignore rules.
 Implementation commit: `73dbea4`. No deployed service or phone app was changed.
 
+## Android coordinator source work — October 23, 2026
+
+Added `VaultBinding`, `VaultCoordinator`, `VaultApproval`, `VaultApprovalRegistry`,
+`VaultApprovalActivity` and `VaultApprovalUi` under the Android `vault` package.
+Host tests exercise real native TLS acceptance, binding mismatch rejection and
+disconnect cancellation; registry/UI tests cover one-use tokens, missing requests,
+unavailable hardware and notification cleanup. The activity invokes the existing
+StrongBox CryptoObject operation and removes its separate task after completion.
+The test-only JNA jar enables host native dispatch without changing Android's AAR.
+The Rust loopback fixture accepts port zero for isolated concurrent test execution.
+
+`make -f tests/vault-host.mk android-vault-host-test` reproduces these checks. They do not prove hardware
+UI behavior or live Bluetooth. ADB is currently disconnected; no updated APK has
+been installed for this source work. Persisted enrollment/service attachment and
+all deployment/restart/recovery acceptance gates remain open.
+
 ## Updated Pixel deployment and synthetic verification — October 23, 2026
 
 Built all four native Android ABIs and regenerated Kotlin bindings from source

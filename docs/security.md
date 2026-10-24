@@ -52,3 +52,13 @@ See `vault-channel.md` for the startup interface and
 `../specs/threat/THREAT-2026-10-23-vault-runtime.md` for evidence and limits.
 This source wiring is not evidence of live enrollment, biometric unlock after
 restart, or durable phone-loss recovery. Those deployment gates remain open.
+
+## Android vault approval boundary
+
+The S-022 coordinator checks the complete enrolled binding before presenting a
+hardware-biometric request. The non-exported approval screen receives only a
+one-use in-process token; cancellation/disconnect invalidates it. The screen
+closes after completion and reports "Approval sent", not "Vault unlocked".
+Host tests cover native TLS handoff and UI failure paths, not live phone behavior.
+Persisted enrollment/service attachment and deployment remain open; see
+[the Android coordinator review](../specs/threat/THREAT-2026-10-23-vault-android-coordinator.md).

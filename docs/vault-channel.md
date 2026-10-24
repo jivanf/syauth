@@ -288,6 +288,27 @@ must require fresh strong biometrics via a CryptoObject; verify hardware securit
 level. Software ML-KEM session keys do not imply software custody of the persistent
 AES key. No master password is stored or transmitted. Preserve password recovery.
 
+## Android approval coordination verification
+
+`make -f tests/vault-host.mk android-vault-host-test` builds the actual host Rust library and runs the
+Kotlin coordinator through native hybrid TLS using a loopback fixture. Supply
+`JAVA_HOME` and `ANDROID_HOME` for the installed JDK/SDK. The target forces a
+fresh test execution so opting into native tests cannot reuse a skipped result.
+Only disposable fixture data is exchanged; this is not a Bluetooth radio test.
+
+The coordinator validates the exact enrolled binding before offering a prompt,
+limits each transaction to 60 seconds, and cancels pending approval on disconnect.
+The non-exported approval activity receives a single-use token, not request data
+or key material. A hardware CryptoObject authorizes wrapping/unwrapping; completion
+wipes the request copy and closes the activity. "Approval sent" means the encrypted
+response was queued, not that the desktop has unlocked. Notification cancellation,
+stale-token rejection and missing-key rejection have JVM coverage.
+
+The service does not yet attach this coordinator to a persisted vault enrollment.
+Enrollment provisioning, real phone UI verification, deployment and restart/recovery
+gates remain open. Do not enable persistent vault unlock on the basis of these
+host tests alone.
+
 ## References
 
 - https://docs.rs/rustls/0.23.46/rustls/crypto/aws_lc_rs/kx_group/static.X25519MLKEM768.html

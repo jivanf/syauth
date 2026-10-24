@@ -22,8 +22,12 @@ fn send(socket: &mut impl Write, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let listener = TcpListener::bind("127.0.0.1:37263")?;
-    println!("Synthetic vault ABI peer listening on loopback port 37263");
+    let port = std::env::args().nth(1).map_or(Ok(37263), |value| value.parse::<u16>())?;
+    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    println!(
+        "Synthetic vault ABI peer listening on loopback port {}",
+        listener.local_addr()?.port()
+    );
     let (mut socket, _) = listener.accept()?;
     socket.set_read_timeout(Some(Duration::from_secs(30)))?;
     socket.set_write_timeout(Some(Duration::from_secs(30)))?;

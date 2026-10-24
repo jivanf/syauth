@@ -170,6 +170,15 @@
           package's own service can fire the intent.
         -->
         <activity
+            android:name=".vault.VaultApprovalActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.SyauthTranslucent"
+            android:configChanges="orientation|screenSize" />
+        <activity
             android:name=".bg.ChallengeApprovalActivity"
             android:exported="false"
             android:launchMode="singleInstance"

@@ -172,6 +172,8 @@ dependencies {
     //          is injected behind an interface), but the Robolectric
     //          runtime stays on the classpath so future tests can opt in.
     testImplementation("junit:junit:4.13.2")
+    // Host JVM native-coordinator tests need Linux dispatch, absent from the Android AAR.
+    testRuntimeOnly("net.java.dev.jna:jna:5.14.0@jar")
     testImplementation("org.robolectric:robolectric:4.11.1")
     testImplementation("androidx.test:core:1.5.0")
     testImplementation("androidx.test.ext:junit:1.1.5")
