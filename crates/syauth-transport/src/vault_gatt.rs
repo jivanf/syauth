@@ -98,6 +98,7 @@ struct LinkState {
     policy: Arc<dyn LinkPolicy>,
     writer: Mutex<Option<Box<dyn NotifySink>>>,
     active: AtomicBool,
+    retired: AtomicBool,
     epoch: AtomicU64,
     packets: mpsc::Sender<(u64, Vec<u8>)>,
 }
@@ -127,9 +128,11 @@ impl NotifySink for CharacteristicWriter {
 
 impl LinkState {
     async fn allows(&self, address: Address) -> bool {
-        tokio::time::timeout(PEER_CHECK_TIMEOUT, self.policy.allows(address))
-            .await
-            .unwrap_or(false)
+        !self.retired.load(Ordering::SeqCst)
+            && tokio::time::timeout(PEER_CHECK_TIMEOUT, self.policy.allows(address))
+                .await
+                .unwrap_or(false)
+            && !self.retired.load(Ordering::SeqCst)
     }
     async fn invalidate(&self) {
         self.active.store(false, Ordering::SeqCst);
@@ -141,7 +144,7 @@ impl LinkState {
         if !self.active.load(Ordering::SeqCst) || !self.allows(address).await {
             return Err(ReqError::NotAuthorized);
         }
-        if !self.active.load(Ordering::SeqCst) || self.epoch.load(Ordering::SeqCst) != epoch {
+        if self.retired.load(Ordering::SeqCst) || !self.active.load(Ordering::SeqCst) || self.epoch.load(Ordering::SeqCst) != epoch {
             return Err(ReqError::NotAuthorized);
         }
         if self.packets.try_send((epoch, bytes)).is_err() {
@@ -238,7 +241,7 @@ impl VaultTransaction {
     }
     fn check_lease(&self) -> Result<(), VaultGattError> {
         self.lease.check(
-            self.endpoint.state.active.load(Ordering::SeqCst),
+            self.endpoint.state.active.load(Ordering::SeqCst) && !self.endpoint.state.retired.load(Ordering::SeqCst),
             self.endpoint.state.epoch.load(Ordering::SeqCst),
             tokio::time::Instant::now(),
         )
@@ -247,13 +250,17 @@ impl VaultTransaction {
 
 impl Drop for VaultGatt {
     fn drop(&mut self) {
-        self.state.active.store(false, Ordering::SeqCst);
-        self.state.epoch.fetch_add(1, Ordering::SeqCst);
-        self.task.abort();
+        self.retire();
     }
 }
 
 impl VaultGatt {
+    /// Retire this registration and invalidate outstanding transactions.
+    pub fn retire(&self) {
+        self.state.retired.store(true, Ordering::SeqCst);
+        self.state.active.store(false, Ordering::SeqCst);
+        self.task.abort();
+    }
     /// Exclusively reserve a ready endpoint, discarding packets predating admission.
     pub async fn begin(self: &Arc<Self>) -> Result<VaultTransaction, VaultGattError> {
         let guard = self.transaction.clone().try_lock_owned().map_err(|_| VaultGattError::Busy)?;
@@ -297,6 +304,7 @@ impl VaultGatt {
             policy,
             writer: Mutex::new(None),
             active: AtomicBool::new(false),
+            retired: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
             packets,
         });
@@ -390,6 +398,30 @@ mod tests {
         *endpoint.state.writer.lock().await = Some(Box::new(TestSink { packets: packets.clone() }));
         endpoint.state.active.store(true, Ordering::SeqCst);
         (endpoint, chars, packets)
+    }
+    #[tokio::test]
+    async fn retirement_invalidates_an_active_transaction() {
+        let (endpoint, _chars, _) = ready_endpoint().await;
+        let transaction = endpoint.begin().await.unwrap();
+        endpoint.retire();
+        assert!(matches!(transaction.check(), Err(VaultGattError::Unavailable)));
+    }
+    #[tokio::test]
+    async fn retirement_cannot_be_reversed_by_delayed_activation() {
+        let (endpoint, _chars, _) = ready_endpoint().await;
+        endpoint.retire();
+        endpoint.state.active.store(true, Ordering::SeqCst);
+        assert!(matches!(endpoint.begin().await, Err(VaultGattError::Unavailable)));
+    }
+    #[tokio::test]
+    async fn retirement_rejects_ingress_after_delayed_activation() {
+        let (endpoint, _chars, _) = ready_endpoint().await;
+        endpoint.retire();
+        endpoint.state.active.store(true, Ordering::SeqCst);
+        assert_eq!(
+            endpoint.state.ingress(Address::default(), vec![1; 22]).await,
+            Err(ReqError::NotAuthorized)
+        );
     }
     #[tokio::test]
     async fn cancelling_receive_permanently_closes_transaction() {

@@ -99,6 +99,14 @@ Hardware, IPC, BLE adapter and Bitwarden integration remain S-022 work, not ship
 
 ## Traceability
 
+Registration retirement: `VaultGatt::retire()` in
+`crates/syauth-transport/src/vault_gatt.rs`. Radio-boundary regression tests cover
+active transaction invalidation, delayed reactivation and late packet rejection.
+These tests do not verify live daemon replacement/removal wiring.
+The full workspace suite passes 557 tests with nine gated skips. Clippy and
+formatting pass; `make lint` still fails the three documented maintenance
+advisories. Threat review: `specs/threat/THREAT-2026-10-23-vault-retirement.md`.
+
 Threat model: `specs/threat/THREAT-2026-10-22-vault.md`.
 No runtime completion claimed by this document.
 

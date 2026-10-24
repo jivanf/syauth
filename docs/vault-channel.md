@@ -205,6 +205,13 @@ requests on that instance. Stopping the listener revokes the instance; normal
 revocation drains workers, while abrupt task termination may skip radio cleanup.
 This is not durable revocation: enrollment removal must be persisted separately.
 
+`VaultGatt::retire()` permanently disables a registration, invalidating its
+transactions and rejecting later packets even if a delayed notification callback
+marks the connection active again. Registration owners must call it before
+replacement/removal; dropping the final owner also retires it. This does not
+recall bytes already submitted to the radio or persist enrollment revocation.
+The live daemon registration/removal wiring remains an S-022 acceptance gate.
+
 `VaultSocket` requires root and root-owned, non-writable ancestors. It assigns
 the socket to the enrolled UID with mode 0600, refuses existing entries and
 removes only its own device/inode on exit. Do not reuse `/run/syauth/auth.sock`
