@@ -46,6 +46,12 @@ const DEFAULT_LOG_LEVEL: &str = "info";
                   See specs/unlock-proximity/SPEC.md for the design contract."
 )]
 struct Cli {
+    /// Root-owned confirmed vault enrollment metadata.
+    #[arg(long, requires = "vault_credential")]
+    vault_enrollment: Option<PathBuf>,
+    /// Runtime identity path supplied by systemd LoadCredentialEncrypted.
+    #[arg(long, requires = "vault_enrollment")]
+    vault_credential: Option<PathBuf>,
     /// Unix socket path the daemon will bind for PAM challenge RPC.
     /// Default: `/run/syauth/auth.sock`.
     #[arg(long, value_name = "PATH")]
@@ -210,6 +216,11 @@ fn build_config(cli: &Cli) -> Result<Config> {
         None => None,
     };
     Ok(Config {
+        vault: cli
+            .vault_enrollment
+            .clone()
+            .zip(cli.vault_credential.clone())
+            .map(|(enrollment, credential)| syauth_presenced::vault_runtime::VaultConfig { enrollment, credential }),
         socket: cli.socket.clone().unwrap_or(socket_default),
         bonds_file: cli.bonds_file.clone(),
         keys_dir: cli.keys_dir.clone(),
@@ -227,4 +238,23 @@ fn build_config(cli: &Cli) -> Result<Config> {
         inject_responses,
         test_fixed_nonce,
     })
+}
+
+#[cfg(test)]
+mod vault_cli_tests {
+    use super::*;
+    #[test]
+    fn vault_paths_require_each_other() {
+        assert!(Cli::try_parse_from(["syauth-presenced", "--vault-enrollment", "/enrollment"]).is_err());
+        assert!(Cli::try_parse_from(["syauth-presenced", "--vault-credential", "/credential"]).is_err());
+        let cli = Cli::try_parse_from([
+            "syauth-presenced",
+            "--vault-enrollment",
+            "/enrollment",
+            "--vault-credential",
+            "/credential",
+        ])
+        .unwrap();
+        assert!(build_config(&cli).unwrap().vault.is_some());
+    }
 }

@@ -37,7 +37,9 @@ keyring. Missing or invalid credentials must fail closed, never generate a new
 identity or fall back to a plaintext on-disk key.
 
 **Source / commit:** `crates/syauth-presenced/src/vault_enrollment.rs`;
-`73dbea4` introduces the approved loader. Runtime wiring and deployment remain open.
+`73dbea4` introduces the approved loader. `vault_runtime.rs` now calls that loader
+from the optional daemon startup path; deployment and actual boot verification
+remain open. The startup path has the same DEV-006 approval and threat boundary.
 
 **Closure condition:** Replace this approved boot storage extension with a
 specified and verified hardware-backed desktop identity backend, or formally

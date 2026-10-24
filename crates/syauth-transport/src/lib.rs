@@ -37,6 +37,7 @@ pub mod error;
 pub mod mock;
 pub mod peripheral;
 pub mod vault_gatt;
+mod vault_registration;
 
 use std::time::Duration;
 

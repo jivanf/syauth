@@ -17,7 +17,7 @@ pub const MAX_CONNECTIONS: usize = 8;
 /// Constructor inputs must come from the same confirmed root-owned enrollment.
 pub struct VaultService {
     enrollment: TrustedEnrollment,
-    endpoint: Arc<VaultGatt>,
+    endpoint: tokio::sync::watch::Receiver<Option<Arc<VaultGatt>>>,
     tls: Arc<rustls::ServerConfig>,
     revoked: tokio::sync::watch::Sender<bool>,
 }
@@ -51,6 +51,14 @@ impl VaultService {
     }
     /// Bind trusted metadata, its radio endpoint and pinned TLS configuration.
     pub fn new(enrollment: TrustedEnrollment, endpoint: Arc<VaultGatt>, tls: Arc<rustls::ServerConfig>) -> Self {
+        Self::new_following(enrollment, tokio::sync::watch::channel(Some(endpoint)).1, tls)
+    }
+    /// Follow replacement registrations for this same immutable enrollment.
+    pub fn new_following(
+        enrollment: TrustedEnrollment,
+        endpoint: tokio::sync::watch::Receiver<Option<Arc<VaultGatt>>>,
+        tls: Arc<rustls::ServerConfig>,
+    ) -> Self {
         Self {
             enrollment,
             endpoint,
@@ -90,7 +98,10 @@ impl VaultService {
         };
         let reservation = tokio::select! { biased;
             _ = revoked.wait_for(|value| *value) => return None,
-            result = self.endpoint.begin() => result,
+            result = async {
+                let endpoint = self.endpoint.borrow().clone().ok_or(VaultGattError::Unavailable)?;
+                endpoint.begin().await
+            } => result,
         };
         let transaction = match reservation {
             Ok(transaction) => transaction,

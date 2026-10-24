@@ -133,6 +133,8 @@ pub struct InjectedResponse {
 /// reference them without parsing `--help` output.
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// Optional explicit phone-vault enrollment and systemd runtime credential.
+    pub vault: Option<crate::vault_runtime::VaultConfig>,
     /// Path to the Unix socket the daemon will bind (S-002).
     pub socket: PathBuf,
     /// Path to the bonds TOML file. Recorded for log lines.
@@ -174,6 +176,7 @@ impl Config {
     pub fn with_runtime_dir(runtime_dir: &Path) -> Self {
         let subdir = runtime_dir.join(RUNTIME_SUBDIR);
         Self {
+            vault: None,
             socket: subdir.join(DEFAULT_SOCKET_BASENAME),
             bonds_file: PathBuf::from(DEFAULT_BONDS_FILE),
             keys_dir: PathBuf::from(DEFAULT_KEYS_DIR),
@@ -327,6 +330,20 @@ async fn maybe_spawn_orchestrator(
         }
     };
     let first_active = store.list().iter().find(|b| matches!(b.status, BondStatus::Bonded)).cloned();
+    let vault = config.vault.as_ref().and_then(|paths| {
+        if config.peripheral_mode != PeripheralMode::Real {
+            tracing::error!("vault requires real peripheral; vault unlock disabled");
+            return None;
+        }
+        match crate::vault_runtime::PreparedVault::load(paths, first_active.as_ref()) {
+            Ok(vault) => Some(vault),
+            _ => {
+                tracing::error!("vault startup rejected; vault unlock disabled");
+                None
+            }
+        }
+    });
+    let mut vault_endpoint = None;
     // Bring up the BlueZ peripheral + pair-event consumer EVEN WHEN
     // no bond exists yet. This is the load-bearing change for the
     // daemon-owned pair flow: a fresh-install daemon must be
@@ -339,7 +356,11 @@ async fn maybe_spawn_orchestrator(
             let mut last_error = None;
             let mut opened = None;
             for attempt in 1..=ADAPTER_STARTUP_ATTEMPTS {
-                match PersistentPeripheral::new(DEFAULT_ADAPTER_NAME).await {
+                let opening = match vault.as_ref() {
+                    Some(vault) => PersistentPeripheral::new_with_vault(DEFAULT_ADAPTER_NAME, vault.peer_id.clone(), vault.address()).await,
+                    None => PersistentPeripheral::new(DEFAULT_ADAPTER_NAME).await,
+                };
+                match opening {
                     Ok(result) => {
                         opened = Some(result);
                         break;
@@ -354,7 +375,10 @@ async fn maybe_spawn_orchestrator(
                 }
             }
             match opened {
-                Some((p, rx)) => (p, Some(rx)),
+                Some((p, rx)) => {
+                    vault_endpoint = p.vault_endpoint().await;
+                    (p, Some(rx))
+                }
                 None => {
                     let reason = last_error.map_or_else(
                         || "BlueZ adapter open failed".to_owned(),
@@ -424,7 +448,23 @@ async fn maybe_spawn_orchestrator(
         tokio::spawn(pair_event_consumer(rx, bonds_path, keys_dir, reload_tx_for_pair));
     }
     let orchestrator_handle = Arc::clone(&orchestrator);
-    let handle = tokio::spawn(Arc::clone(&orchestrator).run(shutdown));
+    let running_vault = vault.zip(vault_endpoint).and_then(|(vault, endpoint)| match vault.start(endpoint) {
+        Ok(running) => {
+            tracing::info!("vault listener started");
+            Some(running)
+        }
+        Err(_) => {
+            tracing::error!("vault listener startup rejected; vault unlock disabled");
+            None
+        }
+    });
+    let handle = tokio::spawn(async move {
+        let vault_lifetime = running_vault;
+        orchestrator.run(shutdown).await;
+        if let Some(vault) = vault_lifetime {
+            vault.stop().await;
+        }
+    });
     (Some(handle), Some(reload_tx), Some(orchestrator_handle))
 }
 

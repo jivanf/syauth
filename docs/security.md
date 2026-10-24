@@ -41,3 +41,14 @@ generation) and RUSTSEC-2026-0386 (Tokio AsyncFd I/O safety). The lockfile updat
 ctutils to 0.4.4 and Tokio to 1.53.3, the advisory-listed fixed versions. These
 source dependency updates do not patch already installed binaries; rebuild and
 deployment verification are required before treating the device as updated.
+
+## Vault daemon registration (S-022)
+
+The optional vault startup flags require a protected enrollment, a matching
+active phone bond and the approved systemd runtime identity credential. Vault
+characteristics use a separate root-owned, per-UID socket; never loosen the PAM
+socket directory. Endpoint replacement/removal invalidates old transactions.
+See `vault-channel.md` for the startup interface and
+`../specs/threat/THREAT-2026-10-23-vault-runtime.md` for evidence and limits.
+This source wiring is not evidence of live enrollment, biometric unlock after
+restart, or durable phone-loss recovery. Those deployment gates remain open.

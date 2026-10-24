@@ -33,6 +33,7 @@
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
+use crate::{vault_gatt::VaultGatt, vault_registration::VaultRegistration};
 use async_trait::async_trait;
 use bluer::{
     Uuid,
@@ -274,6 +275,8 @@ const RESPONSE_BUFFER_DEPTH: usize = 8;
 /// `AdvertisementHandle` lives in a `Mutex` slot so
 /// `set_session_uuids` can replace it without taking `&mut self`.
 pub struct PersistentPeripheral {
+    vault: Mutex<Option<VaultRegistration>>,
+    registration_lock: Mutex<()>,
     /// BlueZ session (a `bluer::Session` is the DBus client connection
     /// to `bluetoothd`). Held so the adapter and the application stay
     /// alive for the lifetime of the daemon.
@@ -328,6 +331,19 @@ pub struct PersistentPeripheral {
 }
 
 impl PersistentPeripheral {
+    /// Open with vault characteristics restricted to a confirmed enrolled peer.
+    /// Inputs must come from validated root-owned enrollment, not radio discovery.
+    pub async fn new_with_vault(
+        adapter_id: &str,
+        peer_id: String,
+        address: [u8; 6],
+    ) -> Result<(Arc<Self>, mpsc::Receiver<([u8; PAIR_PUBKEY_LEN], [u8; PAIR_PUBKEY_LEN])>), PeripheralError> {
+        Self::open(adapter_id, Some(VaultRegistration::new(peer_id, bluer::Address::new(address)))).await
+    }
+    /// Follow this enrollment's current endpoint; None means no vault enrollment.
+    pub async fn vault_endpoint(&self) -> Option<tokio::sync::watch::Receiver<Option<Arc<VaultGatt>>>> {
+        self.vault.lock().await.as_ref().map(VaultRegistration::subscribe)
+    }
     /// Construct a `PersistentPeripheral` bound to `adapter_id`.
     ///
     /// Opens the BlueZ adapter, powers it on, and registers an empty
@@ -341,6 +357,12 @@ impl PersistentPeripheral {
     /// for any other upstream failure.
     pub async fn new(
         adapter_id: &str,
+    ) -> Result<(Arc<Self>, mpsc::Receiver<([u8; PAIR_PUBKEY_LEN], [u8; PAIR_PUBKEY_LEN])>), PeripheralError> {
+        Self::open(adapter_id, None).await
+    }
+    async fn open(
+        adapter_id: &str,
+        vault: Option<VaultRegistration>,
     ) -> Result<(Arc<Self>, mpsc::Receiver<([u8; PAIR_PUBKEY_LEN], [u8; PAIR_PUBKEY_LEN])>), PeripheralError> {
         let session = bluer::Session::new()
             .await
@@ -394,6 +416,8 @@ impl PersistentPeripheral {
         // GATT-write thread.
         let (pair_event_tx, pair_event_rx) = mpsc::channel::<([u8; PAIR_PUBKEY_LEN], [u8; PAIR_PUBKEY_LEN])>(8);
         let peripheral = Arc::new(Self {
+            vault: Mutex::new(vault),
+            registration_lock: Mutex::new(()),
             _session: session,
             adapter,
             app_handle: Mutex::new(None),
@@ -647,6 +671,7 @@ impl PersistentPeripheral {
     /// consumed by registration and cannot be reused.
     async fn build_and_register_peer(
         &self,
+        peer_id: &str,
         bond_key: &BondKey,
     ) -> Result<
         (
@@ -659,6 +684,12 @@ impl PersistentPeripheral {
     > {
         let (mut chal_control, chal_handle) = characteristic_control();
         let (mut resp_control, resp_handle) = characteristic_control();
+        let vault = self.vault.lock().await;
+        let registration = vault.as_ref().filter(|entry| entry.peer_id == peer_id);
+        let (endpoint, vault_chars) = registration.map_or((None, Vec::new()), |entry| {
+            let (endpoint, chars) = VaultGatt::new(self.adapter.clone(), entry.address);
+            (Some(endpoint), chars)
+        });
         let service_uuid = peer_service_uuid(bond_key);
         let app = Application {
             services: vec![Service {
@@ -686,7 +717,10 @@ impl PersistentPeripheral {
                         control_handle: resp_handle,
                         ..Default::default()
                     },
-                ],
+                ]
+                .into_iter()
+                .chain(vault_chars)
+                .collect(),
                 ..Default::default()
             }],
             ..Default::default()
@@ -704,6 +738,10 @@ impl PersistentPeripheral {
         let mut slot = self.app_handle.lock().await;
         *slot = Some(new_handle);
         drop(slot);
+        if let (Some(registration), Some(endpoint)) = (registration, endpoint) {
+            registration.publish(endpoint);
+        }
+        drop(vault);
 
         // Kick any LE peer that survived the previous daemon process
         // / Application registration. A phone running PersistentGattClient
@@ -824,6 +862,7 @@ impl PersistentPeripheral {
     /// take the `peers` lock briefly to read `bond_key`, drop it,
     /// touch `app_handle`, then take `peers` again to swap the entry.
     async fn rebuild_peer_registration(&self, peer_id: &str) -> Result<(), PeripheralError> {
+        let _registration = self.registration_lock.lock().await;
         let bond_key: BondKey = {
             let peers = self.peers.lock().await;
             let entry = peers.get(peer_id).ok_or_else(|| PeripheralError::UnknownPeer {
@@ -831,6 +870,9 @@ impl PersistentPeripheral {
             })?;
             entry.bond_key
         };
+        if let Some(vault) = self.vault.lock().await.as_ref() {
+            vault.clear();
+        }
         // Abort the old per-peer control task. After this the previous
         // chal_control / resp_control characteristic_control streams
         // are owned by a dead task; dropping the `ApplicationHandle`
@@ -863,7 +905,7 @@ impl PersistentPeripheral {
             );
         }
         // Build + register a fresh application for this peer.
-        let (notifier_slot, response_tx, response_rx, task) = self.build_and_register_peer(&bond_key).await?;
+        let (notifier_slot, response_tx, response_rx, task) = self.build_and_register_peer(peer_id, &bond_key).await?;
         // Swap the new state into the peer entry. `bond_key` is
         // copied (it is a `[u8; N]`) so the new entry stays
         // self-contained.
@@ -889,6 +931,7 @@ impl PersistentPeripheral {
 #[async_trait]
 impl Peripheral for PersistentPeripheral {
     async fn add_peer(&self, peer_id: &str, bond_key: &BondKey) -> Result<(), PeripheralError> {
+        let _registration = self.registration_lock.lock().await;
         let peers = self.peers.lock().await;
         if peers.contains_key(peer_id) {
             return Err(PeripheralError::PeerAlreadyAdded {
@@ -898,11 +941,14 @@ impl Peripheral for PersistentPeripheral {
         // Drop the existing peer-handle (if any) BEFORE serve_gatt_application
         // — bluer rejects a second registration while the first is live.
         drop(peers);
+        if let Some(vault) = self.vault.lock().await.as_ref() {
+            vault.clear();
+        }
         {
             let mut slot = self.app_handle.lock().await;
             *slot = None;
         }
-        let (notifier_slot, response_tx, response_rx, task) = self.build_and_register_peer(bond_key).await?;
+        let (notifier_slot, response_tx, response_rx, task) = self.build_and_register_peer(peer_id, bond_key).await?;
         let mut peers = self.peers.lock().await;
         peers.insert(
             peer_id.to_owned(),
@@ -918,12 +964,21 @@ impl Peripheral for PersistentPeripheral {
     }
 
     async fn remove_peer(&self, peer_id: &str) -> Result<(), PeripheralError> {
+        let _registration = self.registration_lock.lock().await;
         let mut peers = self.peers.lock().await;
         let Some(entry) = peers.remove(peer_id) else {
             return Err(PeripheralError::UnknownPeer {
                 peer_id: peer_id.to_owned(),
             });
         };
+        let mut vault = self.vault.lock().await;
+        if let Some(registration) = vault.as_ref() {
+            registration.clear();
+        }
+        if vault.as_ref().is_some_and(|registration| registration.peer_id == peer_id) {
+            vault.take();
+        }
+        drop(vault);
         if let Some(handle) = entry.task_handle.lock().await.take() {
             handle.abort();
         }

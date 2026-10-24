@@ -99,6 +99,20 @@ Hardware, IPC, BLE adapter and Bitwarden integration remain S-022 work, not ship
 
 ## Traceability
 
+Daemon registration wiring: `crates/syauth-presenced/src/vault_runtime.rs`,
+`runtime.rs`, `main.rs`, `vault_service.rs`, and
+`crates/syauth-transport/src/{peripheral,vault_registration}.rs`.
+The startup flags require protected metadata, matching active phone identity and
+the approved runtime credential. Radio registration is replaced under a lifecycle
+lock; the local service follows the current enrolled endpoint. Normal shutdown
+drains the listener, abrupt runtime drop revokes and aborts it. Tests cover these
+ownership contracts, real socket/TLS endpoint replacement and missing endpoints.
+Threat review: `specs/threat/THREAT-2026-10-23-vault-runtime.md`.
+This is source wiring, not a deployment or a completed phone enrollment flow.
+Verification: 569 workspace tests pass, with nine gated skips. Clippy and
+formatting pass. The lint dependency gate still fails the same three documented
+maintenance advisories; no suppressions were added.
+
 Registration retirement: `VaultGatt::retire()` in
 `crates/syauth-transport/src/vault_gatt.rs`. Radio-boundary regression tests cover
 active transaction invalidation, delayed reactivation and late packet rejection.

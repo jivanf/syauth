@@ -56,6 +56,19 @@ async fn service_fixture() -> (Arc<VaultService>, TestVaultRadio) {
     (Arc::new(VaultService::new(enrollment, endpoint, configurations().1)), radio)
 }
 #[tokio::test]
+async fn missing_vault_registration_returns_unavailable() {
+    let (server, mut client) = UnixStream::pair().unwrap();
+    let enrollment = TrustedEnrollment::new(server.peer_cred().unwrap().uid(), [2; 32], [3; 32], [4; 32]).unwrap();
+    let (_sender, receiver) = tokio::sync::watch::channel(None);
+    let service = VaultService::new_following(enrollment, receiver, configurations().1);
+    write_request(&mut client, &local_request()).await.unwrap();
+    service.serve_connection(server).await.unwrap();
+    assert!(matches!(
+        read_response(&mut client, VaultOperation::Wrap).await.unwrap(),
+        LocalResponse::Unavailable
+    ));
+}
+#[tokio::test]
 async fn revoked_service_closes_idle_connection_without_waiting_for_request() {
     assert_idle_revocation(true).await;
 }
@@ -198,23 +211,33 @@ async fn synthetic_phone(
 }
 #[tokio::test]
 async fn unix_request_crosses_authorization_and_real_hybrid_tls() {
-    assert_authenticated_outcome(false).await;
+    assert_authenticated_outcome(false, false).await;
 }
 #[tokio::test]
 async fn revocation_wins_over_authenticated_response() {
-    assert_authenticated_outcome(true).await;
+    assert_authenticated_outcome(true, false).await;
 }
-async fn assert_authenticated_outcome(revoke: bool) {
+#[tokio::test]
+async fn unix_request_follows_replaced_vault_registration() {
+    assert_authenticated_outcome(false, true).await;
+}
+async fn assert_authenticated_outcome(revoke: bool, following: bool) {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let (server, mut client) = UnixStream::pair().unwrap();
         let uid = server.peer_cred().unwrap().uid();
         let (client_config, server_config) = configurations();
         let (endpoint, radio) = TestVaultRadio::new().await;
-        let service = Arc::new(VaultService::new(
-            TrustedEnrollment::new(uid, [2; 32], [3; 32], [4; 32]).unwrap(),
-            endpoint,
-            server_config,
-        ));
+        let enrollment = TrustedEnrollment::new(uid, [2; 32], [3; 32], [4; 32]).unwrap();
+        let service = Arc::new(if following {
+            let (old, _old_radio) = TestVaultRadio::new().await;
+            let (sender, receiver) = tokio::sync::watch::channel(Some(old.clone()));
+            let service = VaultService::new_following(enrollment, receiver, server_config);
+            old.retire();
+            sender.send_replace(Some(endpoint));
+            service
+        } else {
+            VaultService::new(enrollment, endpoint, server_config)
+        });
         let (done, finished) = tokio::sync::oneshot::channel();
         let phone = tokio::spawn(synthetic_phone(
             radio,

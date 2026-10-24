@@ -43,6 +43,38 @@ stored in the JSON file or silently regenerated. Enrollment provisioning and
 durable secret-backend initialization are still open runtime requirements. This
 loader/API description is not a completed setup procedure.
 
+### Daemon startup interface
+
+The daemon now accepts `--vault-enrollment PATH --vault-credential PATH` together.
+Neither flag is enabled by default. The metadata's `phone_identity` is the exact
+32-byte phone signing public key in the active bond record; a missing, revoked or
+different bond disables vault startup. Fake-peripheral mode never initializes
+vault credentials. The credential path must be systemd's protected decrypted
+runtime credential, supplied with `LoadCredentialEncrypted` (DEV-006), not a
+plaintext key kept on disk.
+
+After credential validation, the daemon attaches the separate vault characteristics
+only to that peer's service. It binds `/run/syauth-vault/<uid>.sock` as root,
+assigns it to the enrolled UID with mode 0600, and preserves the existing PAM
+socket. Deployment must create `/run/syauth-vault` root:root, mode 0755, and permit
+that directory in the systemd service's `ReadWritePaths`. Keep `/run/syauth` at
+0700; do not change its mode to make the vault socket reachable. Provision the
+separate directory at boot, for example through a root-owned tmpfiles rule.
+
+Rebuilding the GATT application retires the old endpoint before removing its
+registration. Later requests follow the newly registered endpoint; an unavailable
+endpoint returns unavailable, never a cached plaintext key. Removing the enrolled
+peer drops its vault registration for the daemon lifetime. Re-adding that peer
+does not silently re-enable this registration. Shutdown revokes the listener and
+removes its socket. Enrollment-file changes currently require a service restart;
+durable phone-loss revocation must remove enrollment and disable its startup flags.
+
+Startup rejection logs `vault startup rejected; vault unlock disabled`; a socket
+binding failure logs `vault listener startup rejected; vault unlock disabled`.
+These failures leave the existing PAM path intact. Registration and listener
+wiring are source-tested, not deployed or live-radio verified. Confirmed identity
+provisioning, Android approval coordination and restart/recovery tests remain open.
+
 ### Approved encrypted boot identity (DEV-006)
 
 On October 23 the user approved a root-only encrypted systemd credential for the
@@ -63,7 +95,7 @@ theft of both encrypted credential and host encryption key.
 
 Only the desktop TLS identity belongs here, never a master password, raw vault
 key or phone hardware key. Fresh phone biometric approval remains mandatory.
-Provisioning, service wiring and actual boot restoration are not yet verified;
+Provisioning, service deployment and actual boot restoration are not yet verified;
 the loader tests use synthetic identities and substitute the storage boundary.
 See [DEV-006](known-gaps.md) for the approval and closure conditions.
 
