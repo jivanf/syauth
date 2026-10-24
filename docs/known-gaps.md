@@ -37,7 +37,7 @@ fresh-biometric requirement merely by possessing that transport identity.
 **Approval:** User reply to `call_7c875befc1424ef89a99d56e1164649c`:
 "Approve separate encrypted TLS identity storage".
 
-**Source:** `VaultTlsStorage.kt`, in the commit introducing this DEV-007 row.
+**Source:** `VaultTlsStorage.kt`, implementation commit `39d75eb`.
 The class checks StrongBox security level and non-exportability, authenticates
 the alias/enrollment as associated data, refuses overwrite and wipes plaintext
 buffers on success/failure. Runtime callers must pass complete enrollment metadata
