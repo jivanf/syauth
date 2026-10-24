@@ -350,6 +350,19 @@ Implementation commit: `73dbea4`. No deployed service or phone app was changed.
 
 ## Android coordinator source work — October 23, 2026
 
+### Approved separate TLS identity storage
+
+User approved non-biometric StrongBox wrapping of the phone TLS identity in
+`call_7c875befc1424ef89a99d56e1164649c`; DEV-007 records the precise boundary.
+`VaultTlsStorage.kt` implements bounded encrypted file persistence, no overwrite,
+alias/enrollment authentication, StrongBox policy checks and transient-buffer
+wiping. `VaultTlsStorageValidationTest` checks rejected inputs and invalid files.
+`VaultTlsStorageTest` is a device test using only disposable synthetic bytes: it
+checks key policy, reopened storage, tampering, wrong enrollment, no overwrite and
+wiping after a failed consumer. ADB is unavailable; compilation is not a claim
+that those hardware assertions have executed. Service attachment and enrollment
+provisioning remain required.
+
 ### Public enrollment record and storage
 
 `VaultEnrollment.kt` validates bounded public identities, labels and canonical
@@ -364,8 +377,8 @@ private-key buffer wiping after both valid and invalid constructor calls.
 Production storage callers must use `noBackupFilesDir` and obtain explicit
 enrollment confirmation; the store alone is not proof of consent. Service
 attachment, key custody provisioning and live enrollment remain open. The separate
-question about non-biometric StrongBox wrapping of the phone TLS identity is
-pending user choice, and no such storage is enabled by this change.
+question about non-biometric StrongBox wrapping of the phone TLS identity was
+subsequently approved as DEV-007; this public metadata store itself holds no key.
 
 Added `VaultBinding`, `VaultCoordinator`, `VaultApproval`, `VaultApprovalRegistry`,
 `VaultApprovalActivity` and `VaultApprovalUi` under the Android `vault` package.

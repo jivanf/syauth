@@ -290,6 +290,16 @@ AES key. No master password is stored or transmitted. Preserve password recovery
 
 ## Android approval coordination verification
 
+The user approved a separate encrypted phone TLS identity store (DEV-007).
+`VaultTlsStorage` stores only AES-GCM ciphertext and a nonce, using a separate
+StrongBox key under `syauth.tls.*`. Its wrapping key does not require biometrics;
+the existing `syauth.vault.*` key still does. Callers must use the no-backup
+directory and bind the complete public enrollment as associated data. There is
+no automatic replacement of a missing key or conflicting file. Plaintext input
+and decrypted callback buffers are wiped even when the operation fails.
+This code has validation tests and a device instrumentation test; no current
+hardware execution or deployed service attachment is claimed.
+
 `make -f tests/vault-host.mk android-vault-host-test` builds the actual host Rust library and runs the
 Kotlin coordinator through native hybrid TLS using a loopback fixture. Supply
 `JAVA_HOME` and `ANDROID_HOME` for the installed JDK/SDK. The target forces a

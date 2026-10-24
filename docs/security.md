@@ -55,6 +55,12 @@ restart, or durable phone-loss recovery. Those deployment gates remain open.
 
 ## Android vault approval boundary
 
+The separately approved TLS identity store uses a non-biometric StrongBox
+wrapping key, not the biometric vault key. A compromised running app can recover
+the TLS identity; it still cannot export the vault hardware key or bypass its
+per-operation biometric policy through that identity alone. See DEV-007 and
+[the storage review](../specs/threat/THREAT-2026-10-23-phone-tls-storage.md).
+
 The Secret Service dependency maintenance gate remains open. The
 [migration assessment](../specs/audits/DEPENDENCIES-2026-10-23-secret-service.md)
 records the current upstream constraint and why the inspected synchronous

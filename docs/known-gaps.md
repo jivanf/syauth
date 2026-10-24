@@ -18,6 +18,36 @@
 
 ## Open deviations
 
+### `DEV-007` — separate encrypted Android TLS identity (2026-10-23)
+
+**SPEC clause:** §3.2 D6, line 124: "Android: hardware-backed Android
+Keystore with `STRONGBOX` when available, `setUserAuthenticationRequired(true)`
+so the key can only sign when the user has authenticated". The existing bond
+signing key and vault AES key retain their biometric requirements. This extends
+key custody specifically for the separate TLS transport identity.
+
+**Approved behavior:** A non-exportable StrongBox AES-256-GCM wrapping key without
+biometric authorization protects the TLS private-key ciphertext in the app's
+no-backup directory. TLS can connect before the single vault fingerprint prompt.
+The decrypted TLS identity exists transiently for native session creation; it
+does not authorize a vault-key operation. A compromised running app can recover
+the TLS identity. It cannot export the separate vault hardware key or bypass its
+fresh-biometric requirement merely by possessing that transport identity.
+
+**Approval:** User reply to `call_7c875befc1424ef89a99d56e1164649c`:
+"Approve separate encrypted TLS identity storage".
+
+**Source:** `VaultTlsStorage.kt`, in the commit introducing this DEV-007 row.
+The class checks StrongBox security level and non-exportability, authenticates
+the alias/enrollment as associated data, refuses overwrite and wipes plaintext
+buffers on success/failure. Runtime callers must pass complete enrollment metadata
+and `Context.noBackupFilesDir`. Device verification and service wiring remain open.
+
+**Closure:** Remove this storage mode if the TLS private key becomes a hardware
+signing handle with equivalent interaction semantics, or if the user approves
+additional biometric prompts for TLS. Do not silently change either policy.
+
+
 ### `DEV-006` — encrypted boot credential for the vault TLS identity (2026-10-23)
 
 **SPEC clause:** §3.2 D6, line 124: "Linux: kernel keyring via
