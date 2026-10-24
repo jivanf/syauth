@@ -43,6 +43,25 @@ constant-time equality; one-use UI tokens are process-local, not crypto identiti
 
 ## Residual risks
 
+### Public enrollment storage extension
+
+Additional assets are public certificate pins, hardware key alias and prompt
+labels. `VaultEnrollment` bounds and copies all fields, rejects malformed/trailing
+encoding and uses exact peer identity matching. `VaultEnrollmentStore` bounds
+file reads, requires the confirmed phone public identity on load/save, uses
+AtomicFile and refuses silent replacement, including partial-file remnants.
+Tests exercise actual temporary files and reopening, corruption, wrong bonds,
+truncated/oversized records and native TLS use of a decoded record.
+
+An app/OS attacker with write access to private app storage can replace public
+metadata; this is not an authenticated enrollment exchange or protection from
+endpoint compromise. Production must obtain explicit enrollment confirmation and
+use no-backup storage. Missing metadata or a different phone identity must not
+generate new private/hardware keys automatically. A4 remains open: no production
+service attachment, consent UI, TLS private-key persistence or revocation workflow
+is supplied by this public store. Atomic deletion is not claimed as cryptographic
+revocation. No existing hardware key or deployed enrollment was changed.
+
 Already queued radio bytes cannot be recalled. "Approval sent" is not desktop
 receipt. Android process compromise can observe transient plaintext after a genuine
 approval; wiping JVM arrays cannot guarantee absence of runtime/provider copies.

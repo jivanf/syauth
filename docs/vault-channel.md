@@ -304,6 +304,21 @@ wipes the request copy and closes the activity. "Approval sent" means the encryp
 response was queued, not that the desktop has unlocked. Notification cancellation,
 stale-token rejection and missing-key rejection have JVM coverage.
 
+`VaultEnrollment` now defines bounded public Android enrollment metadata. Its
+local binary format is `SYVENR01`, four length-prefixed byte fields (canonical
+binding, confirmed phone public identity, host certificate, phone certificate),
+then four modified-UTF strings (canonical Bluetooth address, hardware key alias,
+host label, account label). Labels are bounded printable ASCII. Certificate
+parsing and key matching remain enforced by the native TLS constructor, not by
+successful metadata decoding. The record contains no private key or vault data.
+
+`VaultEnrollmentStore` uses AtomicFile and must be constructed with the app's
+`noBackupFilesDir`. It accepts a write only after the caller's explicit enrollment
+confirmation, refuses existing/partial files, bounds reads to 16 KiB and rejects
+records that do not match the currently confirmed phone identity and peer address.
+Corruption fails closed; it never silently enrolls a replacement. The TLS handoff
+consumes and wipes the caller's private-key array on success and failure.
+
 The service does not yet attach this coordinator to a persisted vault enrollment.
 Enrollment provisioning, real phone UI verification, deployment and restart/recovery
 gates remain open. Do not enable persistent vault unlock on the basis of these

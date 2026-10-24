@@ -9,7 +9,6 @@ import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
-import uniffi.syauth_mobile.VaultBleSession
 
 /** Actual native TLS; loopback replaces the radio, and approval payloads are disposable. */
 class VaultCoordinatorNativeTest {
@@ -45,8 +44,13 @@ class VaultCoordinatorNativeTest {
                 val outgoing = LinkedBlockingQueue<List<ByteArray>>()
                 var approval: VaultApproval? = null
                 var responded = false
-                val handler = VaultCoordinator(VaultBinding(binding), { packet, limit ->
-                    try { VaultBleSession(host, phone, key, packet, limit.toUInt()) } finally { key.fill(0) }
+                val enrolled = VaultEnrollment.decode(VaultEnrollment(binding, ByteArray(32) { 7 }, host, phone,
+                    "AA:BB:CC:DD:EE:FF", "syauth.vault.test", "host", "account").encode())
+                val invalidKey = ByteArray(32) { 9 }
+                assertThrows(Exception::class.java) { enrolled.openSession(invalidKey, opening, 61) }
+                assertTrue(invalidKey.all { it == 0.toByte() })
+                val handler = VaultCoordinator(enrolled.binding, { packet, limit ->
+                    enrolled.openSession(key, packet, limit).also { assertTrue(key.all { it == 0.toByte() }) }
                 }, { packets -> outgoing.offer(packets.map { it.copyOf() }) }, { pending ->
                     assertTrue(validBinding)
                     assertNull(approval)

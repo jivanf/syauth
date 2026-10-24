@@ -350,6 +350,23 @@ Implementation commit: `73dbea4`. No deployed service or phone app was changed.
 
 ## Android coordinator source work — October 23, 2026
 
+### Public enrollment record and storage
+
+`VaultEnrollment.kt` validates bounded public identities, labels and canonical
+binding, copies caller-owned arrays and strictly round-trips its versioned local
+encoding. `VaultEnrollmentStore.kt` persists only public metadata using AtomicFile,
+rejects replacement and checks the current bond on both save and load. No private
+key backend is introduced. Tests cover truncation at every byte, oversized input,
+trailing data, mutable caller buffers, mismatched bonds, corrupted storage and
+reopening the stored file. Native TLS tests now use a decoded enrollment and check
+private-key buffer wiping after both valid and invalid constructor calls.
+
+Production storage callers must use `noBackupFilesDir` and obtain explicit
+enrollment confirmation; the store alone is not proof of consent. Service
+attachment, key custody provisioning and live enrollment remain open. The separate
+question about non-biometric StrongBox wrapping of the phone TLS identity is
+pending user choice, and no such storage is enabled by this change.
+
 Added `VaultBinding`, `VaultCoordinator`, `VaultApproval`, `VaultApprovalRegistry`,
 `VaultApprovalActivity` and `VaultApprovalUi` under the Android `vault` package.
 Host tests exercise real native TLS acceptance, binding mismatch rejection and
