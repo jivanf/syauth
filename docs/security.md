@@ -55,6 +55,11 @@ restart, or durable phone-loss recovery. Those deployment gates remain open.
 
 ## Android vault approval boundary
 
+The Secret Service dependency maintenance gate remains open. The
+[migration assessment](../specs/audits/DEPENDENCIES-2026-10-23-secret-service.md)
+records the current upstream constraint and why the inspected synchronous
+alternative was rejected. No advisory suppression or fallback removal was added.
+
 The S-022 coordinator checks the complete enrolled binding before presenting a
 hardware-biometric request. The non-exported approval screen receives only a
 one-use in-process token; cancellation/disconnect invalidates it. The screen
