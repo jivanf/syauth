@@ -6,6 +6,29 @@
 
 ## 1. Journey
 
+### Desktop public-record inspection
+
+The desktop must independently decode the phone's complete public enrollment
+record and display the same full confirmation fingerprint. The inspection command
+must be read-only, bound input to 16 KiB, reject non-regular/symlink inputs without
+blocking on FIFOs, reject invalid records before printing any label, and never
+print certificates or input contents on error. Parsing is not certificate
+validation or consent. No enrollment, key creation or daemon restart is allowed
+from this command. Tests use synthetic records and real temporary-file IO.
+
+Implementation: `crates/syauth-core/src/vault_enrollment.rs` and
+`crates/syauth-cli/src/vault_enrollment.rs`; regression tests are the corresponding
+`tests/vault_enrollment.rs` files. End-to-end acceptance is the built CLI accepting
+the Android fingerprint vector and rejecting invalid input without side effects.
+
+Verification: the first built-CLI test rejected the unknown command; after wiring
+the reader and command, its three real-file tests passed. Six shared reader tests
+cover the cross-platform vector and malformed inputs. The full workspace suite
+passed on October 26 (582 passed, 9 gated skips). Clippy and formatting passed;
+`make lint` still fails only on the documented zbus dependency maintenance
+advisories. The top-level help snapshot was reviewed and updated for the new
+read-only command. No running binary, phone APK or enrollment was replaced.
+
 ### October 26 confirmation fingerprint prerequisite
 
 `VaultEnrollment.confirmationFingerprint()` hashes the complete public record,

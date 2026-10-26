@@ -1,5 +1,12 @@
 # Security model
 
+Public vault-enrollment inspection is read-only and is not authorization. Compare
+the complete record fingerprint on independently trusted phone and desktop
+displays; an attacker can replace both a record and a digest sent alongside it.
+See [the inspection threat review](../specs/threat/THREAT-2026-10-26-enrollment-inspection.md)
+and [the current setup status](vault-channel.md). The confirmation/commit workflow
+and restart/recovery acceptance gates remain open.
+
 The hardened deployment uses a root-owned `syauth-presenced` system service. PAM connects through `/run/syauth/auth.sock`; the directory is root-only, the socket is mode 0600, and the daemon rejects non-root peer credentials before parsing a request. A successful PAM verdict requires a consistent Boolean result, `reason="ok"`, and a correctly sized proof from the daemon.
 
 Each phone response is gated by Android strong biometric authentication. Pairing requires an explicit command and LE Secure Connections confirmation. Rotating BLE identifiers reduce passive tracking.

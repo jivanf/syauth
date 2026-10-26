@@ -45,6 +45,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Cmd {
+    /// Inspect a public phone enrollment record without installing or authorizing it.
+    InspectVaultEnrollment { path: std::path::PathBuf },
     /// Pair a phone over Bluetooth LE Secure Connections.
     Pair(PairOpts),
     /// Print the bonds file as TSV: id\tname\tstatus\tcreated_at.
@@ -101,6 +103,7 @@ fn main() -> ExitCode {
 
 async fn dispatch(cli: Cli) -> Result<()> {
     match cli.cmd {
+        Cmd::InspectVaultEnrollment { path } => syauth_cli::vault_enrollment::inspect(&path, &mut io::stdout().lock()),
         Cmd::Pair(opts) => run_pair_cli(&opts).await,
         Cmd::List(opts) => run_list_cli(&opts),
         Cmd::Revoke(opts) => run_revoke_cli(&opts),

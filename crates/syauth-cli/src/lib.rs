@@ -23,3 +23,4 @@ pub mod pair_backend;
 pub mod revoke;
 pub mod status;
 pub mod uninstall_pam;
+pub mod vault_enrollment;

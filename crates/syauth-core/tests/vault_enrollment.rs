@@ -1,0 +1,100 @@
+// Journey: specs/journeys/JOURNEY-S-022-persistent-vault.md
+use syauth_core::vault_enrollment::PublicEnrollment;
+
+#[test]
+fn incomplete_record_is_rejected() {
+    assert!(PublicEnrollment::decode(b"\0\x08SYVENR01").is_err());
+}
+
+fn fixture() -> Vec<u8> {
+    let mut bytes = b"\0\x08SYVENR01".to_vec();
+    for field in [
+        syauth_core::vault_protocol::binding_bytes(1000, &[1; 32], &[1; 32], &[1; 32]),
+        vec![1; 32],
+        vec![1],
+        vec![2],
+    ] {
+        bytes.extend((field.len() as u32).to_be_bytes());
+        bytes.extend(field);
+    }
+    for text in ["AA:BB:CC:DD:EE:FF", "syauth.vault.test", "host", "account"] {
+        bytes.extend((text.len() as u16).to_be_bytes());
+        bytes.extend(text.as_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn android_confirmation_vector_matches_without_reserialization() {
+    let bytes = fixture();
+    assert_eq!(bytes, hex::decode(include_str!("../testdata/vault-enrollment.hex").trim()).unwrap());
+    let record = PublicEnrollment::decode(&bytes).unwrap();
+    assert_eq!(
+        hex::encode(record.confirmation_fingerprint()),
+        "27c0326a427ae0e18d6f40a541a82cbd0976fab821b02238194c03c492b7a2e2"
+    );
+    assert_eq!(record.peer_id, "AA:BB:CC:DD:EE:FF");
+    assert_eq!(record.key_alias, "syauth.vault.test");
+    assert_eq!((record.host_name, record.account_name), ("host", "account"));
+    assert_eq!((record.host_certificate, record.phone_certificate), (&[1][..], &[2][..]));
+}
+
+#[test]
+fn rejects_unbounded_labels() {
+    let mut bytes = fixture();
+    bytes.truncate(bytes.len() - 9);
+    bytes.extend(129u16.to_be_bytes());
+    bytes.extend([b'a'; 129]);
+    assert!(PublicEnrollment::decode(&bytes).is_err());
+}
+
+#[test]
+fn rejects_truncation_trailing_data_and_length_overflows() {
+    let bytes = fixture();
+    for length in 0..bytes.len() {
+        assert!(PublicEnrollment::decode(&bytes[..length]).is_err(), "length {length}");
+    }
+    let mut trailing = bytes.clone();
+    trailing.push(0);
+    assert!(PublicEnrollment::decode(&trailing).is_err());
+    assert!(PublicEnrollment::decode(&[0; 16385]).is_err());
+    for length in [0u32, 4097, u32::MAX] {
+        let mut altered = bytes.clone();
+        altered[10..14].copy_from_slice(&length.to_be_bytes());
+        assert!(PublicEnrollment::decode(&altered).is_err());
+    }
+}
+
+#[test]
+fn rejects_noncanonical_binding_and_phone_identities() {
+    let bytes = fixture();
+    for range in [26..58, 58..90, 90..122, 126..158] {
+        let mut altered = bytes.clone();
+        altered[range].fill(0);
+        assert!(PublicEnrollment::decode(&altered).is_err());
+    }
+    let mut invalid_uid = bytes.clone();
+    invalid_uid[22..26].fill(255);
+    assert!(PublicEnrollment::decode(&invalid_uid).is_err());
+    let mut invalid_magic = bytes;
+    invalid_magic[14] = b'X';
+    assert!(PublicEnrollment::decode(&invalid_magic).is_err());
+}
+
+#[test]
+fn rejects_unsafe_text_and_address_alias_variants() {
+    for (original, replacement) in [
+        ("host", "    "),
+        ("host", "h\nxx"),
+        ("account", "       "),
+        ("AA:BB:CC:DD:EE:FF", "aa:bb:cc:dd:ee:ff"),
+        ("AA:BB:CC:DD:EE:FF", "00:00:00:00:00:00"),
+        ("AA:BB:CC:DD:EE:FF", "AA-BB:CC:DD:EE:FF"),
+        ("syauth.vault.test", "syauth.vault../xx"),
+    ] {
+        let mut bytes = fixture();
+        let start = bytes.windows(original.len()).position(|s| s == original.as_bytes()).unwrap();
+        bytes[start..start + original.len()].copy_from_slice(replacement.as_bytes());
+        assert!(PublicEnrollment::decode(&bytes).is_err(), "{replacement:?}");
+    }
+}

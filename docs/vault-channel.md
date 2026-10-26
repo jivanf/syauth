@@ -336,6 +336,21 @@ does not grant consent or call the installer. The confirmation UI and desktop
 exchange are still required. An independent Node test vector and every accepted
 single-byte mutation of the fixture pin the digest coverage.
 
+The desktop can inspect that same public record without enrolling it:
+
+```sh
+cargo run -p syauth-cli -- inspect-vault-enrollment /path/to/public-enrollment.bin
+```
+
+This source-built command displays printable host/account labels, the desktop
+Bluetooth address as seen by the phone, and the complete SHA-256 fingerprint.
+It does not print certificates, create keys, write configuration, or change the
+running service. It rejects symlinks, special files, oversized/truncated records
+and noncanonical fields. Use only the public record, never a private key or vault
+export. A valid result establishes format compatibility, not certificate validity,
+account ownership or user consent. The phone export/confirmation UI and root-side
+commit remain unimplemented; this command alone cannot finish setup.
+
 `VaultEnrollmentStore` uses AtomicFile and must be constructed with the app's
 `noBackupFilesDir`. It accepts a write only after the caller's explicit enrollment
 confirmation, refuses existing/partial files, bounds reads to 16 KiB and rejects
