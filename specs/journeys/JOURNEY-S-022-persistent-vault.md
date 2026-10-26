@@ -23,6 +23,12 @@ readiness, revoked bonds, writable ancestry and concurrent one-winner creation. 
 Android vector and rejects every truncation and trailing data. Actual enrollment,
 crash injection, deployment and restart/recovery remain open.
 
+Implementation commit: `d773bdc`. The workspace run passed 593 tests with 12 gated
+skips; the subsequently added opt-in concurrency case also passed in the separate
+three-test root run. Clippy/formatting passed; the three documented dependency
+maintenance advisories remain the failing `make lint` gate. No live credential,
+phone state, Bitwarden data or service configuration was changed.
+
 ### Approved host credential preparation
 
 `crates/syauth-presenced/src/vault_credential.rs` consumes a bounded Ed25519
