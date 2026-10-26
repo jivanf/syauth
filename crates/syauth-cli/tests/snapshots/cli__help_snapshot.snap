@@ -7,6 +7,7 @@ Phone-as-key unlock for Linux PAM
 Usage: syauth <COMMAND>
 
 Commands:
+  prepare-vault-enrollment  Prepare an inactive phone-vault enrollment; never activates or confirms it
   inspect-vault-enrollment  Inspect a public phone enrollment record without installing or authorizing it
   pair                      Pair a phone over Bluetooth LE Secure Connections
   list                      Print the bonds file as TSV: id\tname\tstatus\tcreated_at

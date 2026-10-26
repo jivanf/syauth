@@ -45,6 +45,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Cmd {
+    /// Prepare an inactive phone-vault enrollment; never activates or confirms it.
+    PrepareVaultEnrollment(syauth_cli::vault_prepare::PrepareOpts),
     /// Inspect a public phone enrollment record without installing or authorizing it.
     InspectVaultEnrollment {
         path: std::path::PathBuf,
@@ -108,6 +110,7 @@ fn main() -> ExitCode {
 
 async fn dispatch(cli: Cli) -> Result<()> {
     match cli.cmd {
+        Cmd::PrepareVaultEnrollment(opts) => syauth_cli::vault_prepare::run(&opts).await,
         Cmd::InspectVaultEnrollment { path, offer } => {
             syauth_cli::vault_enrollment::inspect(&path, offer.as_deref(), &mut io::stdout().lock())
         }

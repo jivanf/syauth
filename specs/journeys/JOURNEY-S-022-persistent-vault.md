@@ -6,6 +6,32 @@
 
 ## 1. Journey
 
+### Explicit desktop preparation command
+
+`crates/syauth-cli/src/vault_prepare.rs` exposes `prepare-vault-enrollment` without
+activation. It requires root, checks that the supplied active metadata path has
+no object, selects one confirmed bond from protected bounded storage, and checks
+the selected BlueZ adapter/paired device under a deadline. It invokes pending
+preparation and exports only the public offer inside the new root-owned directory.
+`BondStore::from_toml` reuses existing schema/identity validation for already-read
+bytes; the protected caller discards parser diagnostics instead of echoing input.
+
+The actual CLI non-root rejection test passes without files or stdout. The help
+snapshot includes the command. The new root test verifies selection, unknown and
+revoked IDs, and refusal of public file permissions; its initial fixture failed
+the pre-existing private-directory policy and was corrected to mode 0700. Four
+opt-in root storage tests passed afterward. A separate real-command check used
+the paired Pixel and current root bond with a synthetic account binding. BlueZ
+selection and pending preparation succeeded; all three output files were mode
+0600. The disposable directory and its files were removed afterward. No phone
+enrollment or vault operation occurred. Import/consent, activation and the
+original restart/recovery gates remain unverified.
+
+Verification: 594 workspace tests passed with 14 gated skips, and four root tests
+passed separately. Clippy and formatting passed; the known dependency advisories
+still fail the overall lint gate. The reviewed top-level help snapshot adds only
+the new preparation command.
+
 ### Root-owned pending enrollment
 
 `crates/syauth-presenced/src/vault_pending.rs` implements the inactive storage

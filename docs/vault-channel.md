@@ -157,9 +157,35 @@ host identity. Preparation uses fresh random host/enrollment identifiers and a
 fresh locally generated TLS identity, refuses replacement, and writes readiness
 last. Missing readiness or invalid storage fails closed. Its library caller must
 still load the trusted current bond/account, check for active enrollment and run
-the explicit confirmation exchange. No setup command or runtime activation is
-provided by this storage API. Incomplete directories require explicit recovery;
+the explicit confirmation exchange. No runtime activation is provided by this
+storage API. Incomplete directories require explicit recovery;
 do not delete or replace them automatically.
+
+The `syauth prepare-vault-enrollment` command now exposes preparation only. It
+requires root, an explicitly selected protected bond, the vault user's UID and
+account digest, an already-paired BlueZ phone, a powered adapter, an absent active
+metadata path and a fresh pending directory. It does not power an adapter, pair a
+device, change a service or grant consent. Run `--help` for required arguments:
+
+```sh
+syauth prepare-vault-enrollment --help
+```
+
+The account digest is SHA-256 of the exact Bitwarden account identifier, not the
+email or a password. Obtain that identifier through the authorized Bitwarden MCP
+workflow; never supply a password, vault key or private key to this command.
+The active metadata path must be the actual intended verifier enrollment path,
+not an arbitrary absent path. The command's `pending/offer.bin` output is public
+transfer data with personal display labels, saved mode 0600 beside the protected
+bundle. No encrypted identity is exported in that file. An export failure retains
+the pending directory rather than replacing it on retry.
+
+Preparation is not yet a complete setup workflow: the phone import/confirmation
+screen and desktop activation command remain required. A separate October 26
+host check successfully exercised the real paired Pixel/BlueZ selection using a
+disposable synthetic account binding; its private pending files were removed
+after verifying their modes. The phone was not enrolled by that check. Do not treat
+successful preparation as proof of phone enrollment or restart-persistent unlock.
 
 Host verification on October 23 used disposable synthetic text, not an identity
 or vault key. `systemd-creds encrypt --with-key=host --name=syauth-vault-test`

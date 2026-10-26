@@ -2,6 +2,43 @@
 use assert_cmd::Command;
 
 #[test]
+fn preparation_requires_root_and_never_writes_for_an_ordinary_user() {
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let parent = tempfile::tempdir().unwrap();
+    let pending = parent.path().join("pending");
+    let active = parent.path().join("active");
+    let result = Command::cargo_bin("syauth")
+        .unwrap()
+        .args(["prepare-vault-enrollment", "--pending"])
+        .arg(&pending)
+        .arg("--active-enrollment")
+        .arg(&active)
+        .args([
+            "--peer",
+            "test",
+            "--phone-address",
+            "AA:BB:CC:DD:EE:FF",
+            "--uid",
+            "1000",
+            "--account-digest",
+            &"03".repeat(32),
+            "--host-name",
+            "test host",
+            "--account-name",
+            "test account",
+        ])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("requires root"));
+    assert!(!pending.exists());
+    assert!(!active.exists());
+}
+
+#[test]
 fn original_offer_mismatch_is_rejected_before_any_display() {
     let decode = |hex: &str| -> Vec<u8> {
         hex.trim()

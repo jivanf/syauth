@@ -11,6 +11,23 @@ const READY: &[u8] = b"SYAPND01";
 const MAX_BUNDLE_BYTES: usize = 64 * 1024;
 const MAX_CREDENTIAL_BYTES: usize = 8192;
 
+/// Select a confirmed bond from a bounded, private root-owned store.
+/// Errors never include the store contents or parser diagnostics.
+pub fn load_confirmed_bond(path: &Path, peer_id: &str) -> Result<syauth_core::Bond, EnrollmentError> {
+    if !nix::unistd::geteuid().is_root() {
+        return Err(EnrollmentError);
+    }
+    check_ancestors(path)?;
+    let bytes = read_private_file(path, 0)?;
+    let raw = std::str::from_utf8(&bytes).map_err(|_| EnrollmentError)?;
+    let store = syauth_core::BondStore::from_toml(raw).map_err(|_| EnrollmentError)?;
+    let matches: Vec<_> = store.list().iter().filter(|bond| bond.peer_id == peer_id).collect();
+    if matches.len() != 1 || matches[0].status != syauth_core::BondStatus::Bonded {
+        return Err(EnrollmentError);
+    }
+    Ok(matches[0].clone())
+}
+
 /// Inputs selected by the privileged caller from the current account and confirmed bond.
 /// The caller must resolve the phone address against its trusted BlueZ selection.
 pub struct HostRequest<'a> {

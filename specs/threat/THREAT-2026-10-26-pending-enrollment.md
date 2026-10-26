@@ -19,6 +19,19 @@ an already active enrollment, and obtain subsequent two-sided consent. A supplie
 `Bond` is checked for confirmed status and consistent identity, but the library
 does not independently prove where its caller obtained that value.
 
+`prepare-vault-enrollment` now supplies that privileged boundary: it uses bounded
+root-owned bond bytes with the common schema parser, rejects ambiguous/unknown or
+revoked identities, and checks BlueZ powered/paired status without changing either.
+DBus work has a ten-second deadline. The administrator still chooses the account,
+UID, actual active-metadata path and phone address; paired status is not proof
+that a particular signing identity belongs to that address. Subsequent matching
+offers, two-sided fingerprint comparison and pinned TLS remain mandatory. No
+preparation success is authorization to skip them. The CLI's non-root no-write
+test and root protected-bond test cover those local boundaries. A separate real
+BlueZ command test with the paired Pixel and synthetic account binding succeeded;
+it neither enrolled the phone nor activated the verifier. The full
+confirmation/activation flow remains an S-022 obligation.
+
 ## STRIDE and abuse paths
 
 | Boundary | Spoofing/tampering | Repudiation/disclosure | DoS/elevation |

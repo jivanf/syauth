@@ -81,6 +81,29 @@ fn root_preparation_rejects_unconfirmed_bond_and_unsafe_parent() {
 }
 
 #[test]
+#[ignore = "requires root; disposable protected bond store"]
+fn protected_bond_selection_rejects_unknown_revoked_and_public_files() {
+    use std::os::unix::fs::PermissionsExt;
+    use syauth_presenced::vault_pending::load_confirmed_bond;
+    assert!(nix::unistd::geteuid().is_root());
+    let parent = tempfile::tempdir_in("/run").unwrap();
+    let path = parent.path().join("bonds.toml");
+    std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut store = syauth_core::BondStore::empty();
+    let expected = bond();
+    store.add(expected.clone()).unwrap();
+    store.save(&path).unwrap();
+    assert_eq!(load_confirmed_bond(&path, &expected.peer_id).unwrap(), expected);
+    assert!(load_confirmed_bond(&path, "unknown").is_err());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(load_confirmed_bond(&path, &expected.peer_id).is_err());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    store.mark_revoked(&expected.peer_id, "test").unwrap();
+    store.save(&path).unwrap();
+    assert!(load_confirmed_bond(&path, &expected.peer_id).is_err());
+}
+
+#[test]
 #[ignore = "requires authorized root systemd host encryption; disposable concurrent preparation"]
 fn concurrent_preparation_has_one_winner_and_preserves_its_offer() {
     assert!(nix::unistd::geteuid().is_root());

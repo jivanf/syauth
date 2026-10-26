@@ -330,7 +330,13 @@ impl BondStore {
                 });
             }
         };
-        let parsed: BondFile = toml::from_str(&raw)?;
+        Self::from_toml(&raw)
+    }
+
+    /// Parse an already-read bond store with the same schema and identity checks as `load`.
+    /// Callers remain responsible for storage ownership and input-size limits.
+    pub fn from_toml(raw: &str) -> Result<Self, BondError> {
+        let parsed: BondFile = toml::from_str(raw)?;
         if parsed.schema_version > BOND_SCHEMA_VERSION_LATEST {
             return Err(BondError::UnsupportedSchemaVersion {
                 found: parsed.schema_version,
