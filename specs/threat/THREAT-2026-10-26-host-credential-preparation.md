@@ -39,6 +39,10 @@ name and endpoint compromise. Tests cover invalid bounds, non-root valid identit
 and an explicitly run root round trip through actual systemd encryption/decryption
 using a disposable generated identity. Wrong-name decryption and malformed DER
 are rejected. No secret input or decrypted result is printed by the tests.
+The root integration test also changes a non-padding base64 character near the
+encrypted credential's tail while preserving its textual encoding. Actual systemd
+decryption rejects it and emits no plaintext. The unmodified credential remains
+the positive control; this checks corruption rejection, not durable storage.
 Timeout/process-failure branches are defensive handling, not claimed fault-injected
 coverage. Standard workspace tests keep the root integration test opt-in.
 

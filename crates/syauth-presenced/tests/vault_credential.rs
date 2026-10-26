@@ -2,6 +2,8 @@
 use syauth_presenced::vault_credential::encrypt_host_identity;
 use zeroize::Zeroizing;
 
+const CORRUPTION_OFFSET_FROM_ENCODED_TAIL: usize = 16;
+
 #[test]
 fn rejects_unbounded_identity_before_spawning_a_process() {
     for value in [vec![], vec![1; 4097]] {
@@ -28,7 +30,23 @@ fn real_systemd_roundtrip_preserves_identity_and_rejects_wrong_name() {
     assert!(nix::unistd::geteuid().is_root());
     let (_, key) = syauth_core::vault_identity::generate().unwrap();
     let encrypted = encrypt_host_identity(key.clone()).unwrap();
-    for name in [syauth_presenced::vault_credential::HOST_CREDENTIAL_NAME, "wrong-syauth-name"] {
+    let mut corrupted = encrypted.clone();
+    // Alter a non-padding base64 character in the authenticated tail, not whitespace.
+    let position = corrupted
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, byte)| byte.is_ascii_alphanumeric())
+        .nth(CORRUPTION_OFFSET_FROM_ENCODED_TAIL)
+        .unwrap()
+        .0;
+    corrupted[position] = if corrupted[position] == b'A' { b'B' } else { b'A' };
+    let correct_name = syauth_presenced::vault_credential::HOST_CREDENTIAL_NAME;
+    for (name, input, expected_success) in [
+        (correct_name, &encrypted, true),
+        ("wrong-syauth-name", &encrypted, false),
+        (correct_name, &corrupted, false),
+    ] {
         let mut child = Command::new("/usr/bin/systemd-creds")
             .env_clear()
             .args(["decrypt", "--name", name, "-", "-"])
@@ -37,11 +55,11 @@ fn real_systemd_roundtrip_preserves_identity_and_rejects_wrong_name() {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(&encrypted).unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
         let mut restored = Zeroizing::new(Vec::with_capacity(4097));
         child.stdout.take().unwrap().take(4097).read_to_end(&mut restored).unwrap();
         let success = child.wait().unwrap().success();
-        assert_eq!(success, name == syauth_presenced::vault_credential::HOST_CREDENTIAL_NAME);
+        assert_eq!(success, expected_success);
         if success {
             assert!(*restored == *key);
         } else {

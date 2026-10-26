@@ -22,6 +22,11 @@ and malformed/non-Ed25519 input was rejected. No key bytes were printed or writt
 to a temporary file. This does not verify durable credential provisioning, real
 enrollment, service boot restoration or biometric vault unlock.
 
+The root test also verifies that a modified encrypted credential is rejected
+without any plaintext on stdout. It was rerun against actual systemd on October
+26 with disposable generated transport identities; no credential file, phone
+state, service configuration or Bitwarden vault material was changed.
+
 October 26 gates: full workspace suite passed 591 tests with 10 opt-in/gated skips;
 the new ignored root systemd test was separately run and passed. Clippy and
 formatting passed. The documented three dependency maintenance advisories still

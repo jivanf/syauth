@@ -147,6 +147,9 @@ five seconds, and unfinished children are killed/reaped. The returned bytes are
 encrypted, but the provisioning caller must still save them root-only and bind
 them to the confirmed enrollment. No live credential has been provisioned by
 adding this helper. The existing root/offline-host-key limitation is unchanged.
+The opt-in root integration test also checks actual systemd rejection of a
+corrupted encrypted credential with no plaintext output, alongside the successful
+round trip and wrong-name rejection. This does not verify installed boot recovery.
 
 Host verification on October 23 used disposable synthetic text, not an identity
 or vault key. `systemd-creds encrypt --with-key=host --name=syauth-vault-test`
