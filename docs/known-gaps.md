@@ -104,6 +104,13 @@ user's full-record comparison and phone confirmation, rechecks the bond, and
 publishes only encrypted identity plus public metadata. It does not install a
 service or remove biometrics; actual activation and reboot acceptance remain open.
 
+Commit `d528e9f` adds the optional `dist/syauth-vault.conf` systemd drop-in,
+explicitly marked DEV-006. It delivers the same approved encrypted TLS identity
+and selects `KeyringMode=private`; it is not installed automatically. Actual
+disposable systemd services verified loader/keyring restoration across two fresh
+starts with the separate private-by-default vault runtime directory. The installed
+verifier, phone unlock and machine reboot still require verification.
+
 **Closure condition:** Replace this approved boot storage extension with a
 specified and verified hardware-backed desktop identity backend, or formally
 revise D6 to include the approved storage contract. This row remains open until
