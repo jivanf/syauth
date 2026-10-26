@@ -6,6 +6,24 @@
 
 ## 1. Journey
 
+### Pending phone enrollment ownership
+
+`VaultEnrollmentDraft.kt` owns a locally generated native TLS identity until
+cancellation or one commit attempt. `VaultEnrollmentDraftTest.kt` uses the actual
+native library to test cancellation, mismatch, failed commit, defensive public
+export and fresh identities. The installer instrumentation test also exercises
+draft commit and rejection of a second commit. No private identity is exported
+as part of the public record or written before the existing installer executes.
+The caller must still obtain authenticated, explicit two-display confirmation.
+The UI and host provisioning remain open; this is an ownership API, not enrollment.
+
+October 26 verification: all 165 Android host tests passed without skips, including
+real native TLS tests; debug application and instrumentation APKs built. The new
+device draft-commit test was not run: ADB and mDNS reported no phone. No APK was
+installed and no real pairing/enrollment state changed. `make lint` passed clippy
+and formatting but remains failing on the documented three dependency maintenance
+advisories. No new live biometric or restart claim follows from these host tests.
+
 ### Desktop public-record inspection
 
 The desktop must independently decode the phone's complete public enrollment

@@ -7,6 +7,11 @@ See [the inspection threat review](../specs/threat/THREAT-2026-10-26-enrollment-
 and [the current setup status](vault-channel.md). The confirmation/commit workflow
 and restart/recovery acceptance gates remain open.
 
+Pending phone enrollment identities are memory-only and single-use. Cancelling
+or attempting a commit disposes of the draft; a failed attempt cannot be retried
+with that identity. This does not authenticate the UI caller or erase partial
+installer state. See [the draft ownership review](../specs/threat/THREAT-2026-10-26-enrollment-draft.md).
+
 The hardened deployment uses a root-owned `syauth-presenced` system service. PAM connects through `/run/syauth/auth.sock`; the directory is root-only, the socket is mode 0600, and the daemon rejects non-root peer credentials before parsing a request. A successful PAM verdict requires a consistent Boolean result, `reason="ok"`, and a correctly sized proof from the daemon.
 
 Each phone response is gated by Android strong biometric authentication. Pairing requires an explicit command and LE Secure Connections confirmation. Rotating BLE identifiers reduce passive tracking.

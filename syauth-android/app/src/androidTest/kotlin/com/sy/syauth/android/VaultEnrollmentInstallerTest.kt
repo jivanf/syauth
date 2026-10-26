@@ -18,7 +18,9 @@ import uniffi.syauth_mobile.VaultIdentity
 /** Isolated synthetic bond, disposable TLS identity and test-only hardware aliases. */
 @RunWith(AndroidJUnit4::class)
 class VaultEnrollmentInstallerTest {
-    @Test fun validatesBeforeWritingAndCommitsMetadataLastWithoutReplacingKeys() {
+    @Test fun validatesBeforeWritingAndCommitsMetadataLastWithoutReplacingKeys() = install(false)
+    @Test fun comparedDraftCommitsOnceAndRestoresItsNativeIdentity() = install(true)
+    private fun install(fromDraft: Boolean) {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val id = UUID.randomUUID().toString()
         val root = File(base.noBackupFilesDir, "installer-test-$id").apply { check(mkdir()) }
@@ -36,7 +38,7 @@ class VaultEnrollmentInstallerTest {
         val privateKey = try { identity.takePrivateKey() } finally { identity.close() }
         try {
             BondStore(context.filesDir).save(BondRecord(peer, "test", ByteArray(32) { 2 }, "test", phoneIdentity))
-            val enrollment = VaultEnrollment("SYVBND01".toByteArray() + byteArrayOf(0, 0, 3, -24) + ByteArray(96) { 1 },
+            var enrollment = VaultEnrollment("SYVBND01".toByteArray() + byteArrayOf(0, 0, 3, -24) + ByteArray(96) { 1 },
                 phoneIdentity, certificate, certificate, peer, alias, "test", "test")
             val installer = VaultEnrollmentInstaller(context)
             val invalid = ByteArray(48) { 1 }
@@ -51,7 +53,16 @@ class VaultEnrollmentInstallerTest {
             assertFalse(keys.containsAlias(alias))
             assertArrayEquals(byteArrayOf(1), conflicting.readBytes())
             assertTrue(conflicting.delete())
-            installer.installConfirmed(enrollment, privateKey)
+            if (fromDraft) {
+                VaultEnrollmentDraft.create("SYVBND01".toByteArray() + byteArrayOf(0, 0, 3, -24) + ByteArray(96) { 1 },
+                    phoneIdentity, certificate, peer, alias, "test", "test").use { draft ->
+                    enrollment = VaultEnrollment.decode(draft.publicRecord())
+                    val fingerprint = enrollment.confirmationFingerprint()
+                    draft.commitAfterComparison(context, fingerprint)
+                    assertThrows(IllegalStateException::class.java) { draft.commitAfterComparison(context, fingerprint) }
+                }
+                privateKey.fill(0)
+            } else installer.installConfirmed(enrollment, privateKey)
             assertTrue(privateKey.all { it == 0.toByte() })
             assertTrue(keys.containsAlias(alias) && keys.containsAlias(tlsAlias))
             val records = VaultEnrollmentStore(context.noBackupFilesDir)

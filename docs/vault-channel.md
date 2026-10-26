@@ -425,6 +425,15 @@ failures can leave orphaned keys/ciphertext requiring explicit recovery; they do
 not silently replace existing state or activate an enrollment without metadata.
 The current runtime still revalidates the bond before releasing responses.
 
+`VaultEnrollmentDraft` now owns the ephemeral native phone TLS identity while
+preparing the public record. It writes no files or hardware keys. Export returns
+only a defensive copy of public metadata. Its owner must close it when cancelled
+or destroyed. `commitAfterComparison` requires the exact full record fingerprint,
+consumes the draft even on mismatch/failure, invokes the existing installer, wipes
+the transferred key and closes the native handle. A failed attempt requires a new
+draft, not reuse of the old identity. This API does not implement a trusted UI
+comparison: callers must obtain explicit confirmation on both devices first.
+
 Host tests and isolated Pixel tests cover absent/changed bonds, invalid identity,
 existing TLS-file preservation, valid commit/reload, duplicate rejection and key
 buffer wiping. The user-facing confirmation exchange, root provisioning, durable
