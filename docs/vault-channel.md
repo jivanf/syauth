@@ -353,6 +353,17 @@ transaction timeout, not via a filesystem watcher.
 Enrollment provisioning, deployed runtime verification and restart/recovery gates
 remain open. Host runtime/native-TLS tests do not prove live Bluetooth unlock.
 
+On October 26, the Android sources at `d8811c2` were rebuilt with Java 21 and
+the native TLS tests enabled: 158 host tests passed with no failures or skips.
+Both APKs were installed on the Pixel 7a using `adb install -r`, without clearing
+app data. The app APK SHA-256 was
+`846f27a5408ab10dd0153dd284dfc814700fca80ec3f0fa21d0ccbe5be4731b4`.
+After opening MainActivity, Android reported SyauthCompanionService running with
+`isForeground=true` and `startRequested=true`. This verifies installation and
+service startup, not authenticated vault enrollment or a live vault exchange.
+Bitwarden desktop settings and acceptance steps will be performed manually by
+the user with guidance; vault operations remain restricted to Bitwarden MCP.
+
 ## References
 
 - https://docs.rs/rustls/0.23.46/rustls/crypto/aws_lc_rs/kx_group/static.X25519MLKEM768.html
