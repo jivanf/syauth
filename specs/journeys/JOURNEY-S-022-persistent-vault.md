@@ -6,6 +6,23 @@
 
 ## 1. Journey
 
+### Shared host-offer encoding
+
+`encode_host_offer` in `crates/syauth-core/src/vault_enrollment.rs` emits the
+phone's SYVOFR01 format using shared identity validation. Tests first failed on
+the absent encoder and then on control/Unicode labels. The implementation now
+matches the Android fixture exactly, rejects invalid bounds/identities/labels,
+and accepts maximum permitted certificate/label sizes. This library routine has
+no IO or key-generation side effect; the privileged provisioning command and UI
+are still required. Certificate parsing is intentionally a native TLS boundary,
+not inferred from successful public encoding.
+
+October 26 verification: the full Rust workspace suite passed 589 tests with 9
+gated skips. All five Android offer tests were rerun successfully, including the
+same fixture and native draft path. Clippy and formatting passed; `make lint`
+still fails on the documented dependency maintenance advisories. No new native
+ABI, APK installation, credential provisioning or live enrollment occurred.
+
 ### Compare returned enrollment with original offer
 
 The shared reader's `matches_host_offer` and CLI `inspect-vault-enrollment --offer`

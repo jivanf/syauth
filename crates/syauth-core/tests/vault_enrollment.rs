@@ -2,6 +2,69 @@
 use syauth_core::vault_enrollment::PublicEnrollment;
 
 #[test]
+fn host_offer_writer_matches_android_fixture() {
+    let bytes = fixture();
+    let record = PublicEnrollment::decode(&bytes).unwrap();
+    let offer = syauth_core::vault_enrollment::encode_host_offer(
+        record.binding,
+        record.phone_identity,
+        record.host_certificate,
+        record.peer_id,
+        record.key_alias,
+        record.host_name,
+        record.account_name,
+    )
+    .unwrap();
+    assert_eq!(
+        hex::encode(&offer),
+        include_str!("../../../syauth-android/app/src/test/resources/vault-offer.hex").trim()
+    );
+    assert!(record.matches_host_offer(&offer));
+}
+
+#[test]
+fn host_offer_writer_rejects_control_and_unicode_labels() {
+    let bytes = fixture();
+    let record = PublicEnrollment::decode(&bytes).unwrap();
+    for label in ["host\nspoof", "host\u{202e}", "", "   "] {
+        for (host, account) in [(label, "account"), ("host", label)] {
+            assert!(
+                syauth_core::vault_enrollment::encode_host_offer(
+                    record.binding,
+                    record.phone_identity,
+                    record.host_certificate,
+                    record.peer_id,
+                    record.key_alias,
+                    host,
+                    account
+                )
+                .is_err()
+            );
+        }
+    }
+}
+
+#[test]
+fn host_offer_writer_rejects_missing_or_unbounded_fields() {
+    let bytes = fixture();
+    let r = PublicEnrollment::decode(&bytes).unwrap();
+    let encode = |binding: &[u8], identity: &[u8], certificate: &[u8], label: &str| {
+        syauth_core::vault_enrollment::encode_host_offer(binding, identity, certificate, r.peer_id, r.key_alias, label, r.account_name)
+    };
+    for certificate in [vec![], vec![1; 4097]] {
+        assert!(encode(r.binding, r.phone_identity, &certificate, r.host_name).is_err());
+    }
+    for identity in [vec![], vec![0; 32], vec![1; 33]] {
+        assert!(encode(r.binding, &identity, r.host_certificate, r.host_name).is_err());
+    }
+    for binding in [vec![], vec![0; 108], vec![1; 109]] {
+        assert!(encode(&binding, r.phone_identity, r.host_certificate, r.host_name).is_err());
+    }
+    assert!(encode(r.binding, r.phone_identity, r.host_certificate, &"h".repeat(129)).is_err());
+    assert!(encode(r.binding, r.phone_identity, &vec![1; 4096], &"h".repeat(128)).is_ok());
+}
+
+#[test]
 fn incomplete_record_is_rejected() {
     assert!(PublicEnrollment::decode(b"\0\x08SYVENR01").is_err());
 }

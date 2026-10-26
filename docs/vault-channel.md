@@ -50,8 +50,13 @@ Android `VaultEnrollmentOffer.decode` now implements this bounded, canonical
 parser. `createDraft` requires the offer to match the existing phone bond and
 refuses existing/partial public enrollment before generating a local TLS identity.
 It does not install anything. Malformed DER is still rejected by native TLS at
-the installer boundary. The host offer writer, file-picker/export UI and final
-pending-host comparison/commit remain required; this is not a usable setup flow.
+the installer boundary. The shared Rust `encode_host_offer` now emits the same
+canonical format from validated public fields and matches the Android fixture
+byte-for-byte. Its validation shares the final-record identity checks and rejects
+non-ASCII/control labels before encoding. It does not generate host identities,
+save a credential, write a file or authorize enrollment. Host provisioning, the
+file-picker/export UI and final confirmation/commit remain required; this is not
+a usable setup flow.
 
 The verifier's `vault_enrollment::EnrollmentMetadata::load` reads only a bounded
 public JSON record from an absolute path with non-writable root-owned directory

@@ -83,39 +83,84 @@ impl<'a> PublicEnrollment<'a> {
     }
 
     fn validate(&self) -> Result<(), InvalidVaultRecord> {
-        if self.binding.len() != BINDING_BYTES
-            || !self.binding.starts_with(b"SYVBND01")
-            || self.binding[8..12] == [255; 4]
-            || self.binding[12..].chunks_exact(32).any(|id| id == [0; 32])
-            || self.phone_identity.len() != 32
-            || self.phone_identity == [0; 32]
-        {
-            return Err(InvalidVaultRecord);
-        }
-        let address = self.peer_id.as_bytes();
-        if address.len() != 17
-            || address == b"00:00:00:00:00:00"
-            || address.iter().enumerate().any(|(i, c)| {
-                if i % 3 == 2 {
-                    *c != b':'
-                } else {
-                    !c.is_ascii_digit() && !(b'A'..=b'F').contains(c)
-                }
-            })
-        {
-            return Err(InvalidVaultRecord);
-        }
-        let alias = self.key_alias.strip_prefix("syauth.vault.").ok_or(InvalidVaultRecord)?;
-        if !(1..=MAX_LABEL_BYTES).contains(&alias.len())
-            || !alias.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-            || [self.host_name, self.account_name]
-                .iter()
-                .any(|s| s.len() > MAX_LABEL_BYTES || s.trim().is_empty())
-        {
-            return Err(InvalidVaultRecord);
-        }
-        Ok(())
+        validate_identity(
+            self.binding,
+            self.phone_identity,
+            self.peer_id,
+            self.key_alias,
+            self.host_name,
+            self.account_name,
+        )
     }
+}
+
+fn validate_identity(
+    binding: &[u8],
+    phone_identity: &[u8],
+    peer_id: &str,
+    key_alias: &str,
+    host_name: &str,
+    account_name: &str,
+) -> Result<(), InvalidVaultRecord> {
+    if binding.len() != BINDING_BYTES
+        || !binding.starts_with(b"SYVBND01")
+        || binding[8..12] == [255; 4]
+        || binding[12..].chunks_exact(32).any(|id| id == [0; 32])
+        || phone_identity.len() != 32
+        || phone_identity == [0; 32]
+    {
+        return Err(InvalidVaultRecord);
+    }
+    let address = peer_id.as_bytes();
+    if address.len() != 17
+        || address == b"00:00:00:00:00:00"
+        || address.iter().enumerate().any(|(i, c)| {
+            if i % 3 == 2 {
+                *c != b':'
+            } else {
+                !c.is_ascii_digit() && !(b'A'..=b'F').contains(c)
+            }
+        })
+    {
+        return Err(InvalidVaultRecord);
+    }
+    let alias = key_alias.strip_prefix("syauth.vault.").ok_or(InvalidVaultRecord)?;
+    if !(1..=MAX_LABEL_BYTES).contains(&alias.len())
+        || !alias.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        || [host_name, account_name]
+            .iter()
+            .any(|s| s.len() > MAX_LABEL_BYTES || s.trim().is_empty() || !s.bytes().all(|c| (b' '..=b'~').contains(&c)))
+    {
+        return Err(InvalidVaultRecord);
+    }
+    Ok(())
+}
+
+/// Encode public host-selected fields, without a phone certificate or any private key.
+/// This validates shape only; it neither generates identities nor authorizes enrollment.
+pub fn encode_host_offer(
+    binding: &[u8],
+    phone_identity: &[u8],
+    host_certificate: &[u8],
+    peer_id: &str,
+    key_alias: &str,
+    host_name: &str,
+    account_name: &str,
+) -> Result<Vec<u8>, InvalidVaultRecord> {
+    validate_identity(binding, phone_identity, peer_id, key_alias, host_name, account_name)?;
+    if !(1..=MAX_FIELD_BYTES).contains(&host_certificate.len()) {
+        return Err(InvalidVaultRecord);
+    }
+    let mut bytes = b"\0\x08SYVOFR01".to_vec();
+    for field in [binding, phone_identity, host_certificate] {
+        bytes.extend_from_slice(&(field.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(field);
+    }
+    for text in [peer_id, key_alias, host_name, account_name] {
+        bytes.extend_from_slice(&(text.len() as u16).to_be_bytes());
+        bytes.extend_from_slice(text.as_bytes());
+    }
+    Ok(bytes)
 }
 
 struct Reader<'a>(&'a [u8]);

@@ -49,6 +49,17 @@ runtime; the offer check alone is not atomic with later setup. Keystore policy,
 private-key storage and biometric authorization are unchanged. Successful tests
 of this API do not prove a user completed enrollment or restart-persistent unlock.
 
+## Shared desktop encoding
+
+`encode_host_offer` accepts public fields only, shares identity validation with
+the completed-record reader, and emits fixed canonical lengths/ASCII. Certificate
+input is length-bounded; actual DER/key matching remains a native TLS requirement.
+Tests pin the independently encoded Android fixture and reject missing/oversized
+fields, blank labels, controls and Unicode. Maximum allowed certificate/label
+lengths remain accepted. The encoder performs no randomness, IO, key storage or
+consent processing; it does not authenticate the supplied account or phone identity.
+The pending host provisioning caller must still derive those from trusted state.
+
 ## Returned-record comparison
 
 `PublicEnrollment::matches_host_offer` compares the original validated record
