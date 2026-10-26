@@ -97,6 +97,13 @@ source markers. It writes neither plaintext files nor keyring entries and grants
 no enrollment consent. Real systemd tests reject corrupted credentials and a
 valid encrypted identity for the wrong host certificate. Activation remains open.
 
+Commit `96dae10` adds exclusive confirmed publication in `vault_pending.rs` and
+the interactive `vault_confirm.rs` command under the same approved host-encrypted
+backend. Both source locations carry DEV-006 markers. The command requires the
+user's full-record comparison and phone confirmation, rechecks the bond, and
+publishes only encrypted identity plus public metadata. It does not install a
+service or remove biometrics; actual activation and reboot acceptance remain open.
+
 **Closure condition:** Replace this approved boot storage extension with a
 specified and verified hardware-backed desktop identity backend, or formally
 revise D6 to include the approved storage contract. This row remains open until
