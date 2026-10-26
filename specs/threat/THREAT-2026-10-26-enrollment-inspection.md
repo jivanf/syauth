@@ -59,3 +59,16 @@ No new residual-risk acceptance is requested or inferred. Endpoint compromise,
 transport identity custody (DEV-006/007), and unfinished confirmation/recovery
 remain as documented in the enrollment-commit review. A successful inspection
 is not evidence of live enrollment, reboot persistence or Bitwarden unlock.
+
+## Verifier schema conversion
+
+The verifier can now map a parsed phone record to its public JSON schema. This
+is a pure conversion, not a privileged install operation. It takes the phone's
+Bluetooth address separately because the record carries the desktop's address.
+The caller must obtain that phone address from the existing confirmed bond and
+compare the binding and both certificate pins with the pending host exchange
+before writing configuration. No confirmation finding is closed by this helper.
+Tests use distinct account/host/enrollment values to catch swapped fields and
+real generated certificates to verify that the mapped configuration still needs
+its matching host private key from the secret backend. The verifier now rejects
+the invalid UID sentinel, closing its format mismatch with Android/shared parsing.

@@ -43,6 +43,15 @@ stored in the JSON file or silently regenerated. Enrollment provisioning and
 durable secret-backend initialization are still open runtime requirements. This
 loader/API description is not a completed setup procedure.
 
+`EnrollmentMetadata::from_phone_record` maps the validated Android public record
+to the verifier schema without writing it or authorizing enrollment. The phone
+Bluetooth address must come from the existing desktop-side bond: the address in
+the phone record refers to the desktop and must not be copied into that field.
+UID `0xffffffff` is rejected consistently by the Android binding, shared reader
+and verifier metadata loader. Before persisting a converted record, provisioning
+must check its binding and certificates against the pending host identity and
+the explicitly confirmed exchange. Conversion alone does none of those checks.
+
 ### Daemon startup interface
 
 The daemon now accepts `--vault-enrollment PATH --vault-credential PATH` together.

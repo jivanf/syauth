@@ -6,6 +6,25 @@
 
 ## 1. Journey
 
+### Verifier conversion of phone public records
+
+`EnrollmentMetadata::from_phone_record` in the verifier maps the strict shared
+reader's output to root metadata, requiring a separately supplied phone address.
+Tests pin distinct account, host and enrollment fields, Bluetooth role separation,
+invalid input and actual TLS certificate/key loading. It does not write metadata,
+grant consent or replace the pending-host comparison requirement.
+
+A red regression test demonstrated that the verifier accepted UID `0xffffffff`
+although the Android binding and shared reader rejected it. The verifier's common
+validation now rejects it too. This change affects no valid enrolled UID and adds
+no new storage backend, fallback or authorization path.
+
+Verification on October 26: full workspace run passed 583 tests with 9 gated
+skips. After adding the real-certificate mapping regression, all 10 focused
+verifier enrollment tests passed. Clippy and formatting passed; the three recorded
+dependency maintenance advisories still fail `make lint`. No running service or
+phone state was changed; actual enrollment and restart/recovery remain unverified.
+
 ### Pending phone enrollment ownership
 
 `VaultEnrollmentDraft.kt` owns a locally generated native TLS identity until

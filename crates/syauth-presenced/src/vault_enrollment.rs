@@ -8,6 +8,10 @@ use std::{
 const MAX_METADATA_BYTES: usize = 64 * 1024;
 const MAX_CERTIFICATE_BYTES: usize = 4096;
 const ROOT_UID: u32 = 0;
+const BINDING_UID: std::ops::Range<usize> = 8..12;
+const BINDING_ACCOUNT: std::ops::Range<usize> = 12..44;
+const BINDING_HOST: std::ops::Range<usize> = 44..76;
+const BINDING_ENROLLMENT: std::ops::Range<usize> = 76..108;
 
 /// Opaque enrollment rejection; no file contents are included in errors.
 #[derive(Debug, thiserror::Error)]
@@ -50,6 +54,7 @@ fn decode_metadata(bytes: &[u8]) -> Result<EnrollmentMetadata, EnrollmentError> 
 
 fn validate_metadata(value: &EnrollmentMetadata) -> Result<(), EnrollmentError> {
     if value.version != 1
+        || value.uid == u32::MAX
         || [value.account, value.host, value.enrollment, value.phone_identity].contains(&[0; 32])
         || value.phone_address == [0; 6]
     {
@@ -65,6 +70,26 @@ fn validate_metadata(value: &EnrollmentMetadata) -> Result<(), EnrollmentError> 
 }
 
 impl EnrollmentMetadata {
+    /// Map a public phone record; this neither authenticates it nor authorizes installation.
+    /// The caller must verify the pending host binding, both pins and explicit consent.
+    /// Supply the phone address from the existing desktop bond, not the record's desktop address.
+    pub fn from_phone_record(bytes: &[u8], phone_address: [u8; 6]) -> Result<Self, EnrollmentError> {
+        let record = syauth_core::vault_enrollment::PublicEnrollment::decode(bytes).map_err(|_| EnrollmentError)?;
+        let value = Self {
+            version: 1,
+            uid: u32::from_be_bytes(record.binding[BINDING_UID].try_into().map_err(|_| EnrollmentError)?),
+            account: record.binding[BINDING_ACCOUNT].try_into().map_err(|_| EnrollmentError)?,
+            host: record.binding[BINDING_HOST].try_into().map_err(|_| EnrollmentError)?,
+            enrollment: record.binding[BINDING_ENROLLMENT].try_into().map_err(|_| EnrollmentError)?,
+            phone_identity: record.phone_identity.try_into().map_err(|_| EnrollmentError)?,
+            phone_address,
+            host_certificate: record.host_certificate.to_vec(),
+            phone_certificate: record.phone_certificate.to_vec(),
+        };
+        validate_metadata(&value)?;
+        Ok(value)
+    }
+
     /// Restore a systemd runtime credential into root's kernel session keyring.
     /// The caller must provision it with LoadCredentialEncrypted, never plaintext storage.
     // SPEC-DEVIATION: §3.2 D6 — DEV-006 encrypted boot identity — see docs/known-gaps.md
@@ -270,6 +295,38 @@ mod tests {
         }
     }
     #[test]
+    fn phone_record_maps_to_metadata_without_confusing_bluetooth_roles() {
+        let mut bytes = hex::decode(include_str!("../../syauth-core/testdata/vault-enrollment.hex").trim()).unwrap();
+        bytes[26..58].fill(2);
+        bytes[58..90].fill(3);
+        bytes[90..122].fill(4);
+        let metadata = EnrollmentMetadata::from_phone_record(&bytes, [9; 6]).unwrap();
+        assert_eq!(metadata.uid, 1000);
+        assert_eq!((metadata.account, metadata.host, metadata.enrollment), ([2; 32], [3; 32], [4; 32]));
+        assert_eq!(metadata.phone_identity, [1; 32]);
+        assert_eq!(metadata.phone_address, [9; 6]);
+        assert_eq!((metadata.host_certificate, metadata.phone_certificate), (vec![1], vec![2]));
+        assert!(EnrollmentMetadata::from_phone_record(&bytes, [0; 6]).is_err());
+        assert!(EnrollmentMetadata::from_phone_record(b"invalid", [9; 6]).is_err());
+    }
+    #[test]
+    fn mapped_record_uses_existing_host_key_and_real_certificate_pins() {
+        use syauth_core::KeyStore;
+        let (host, key) = syauth_core::vault_identity::generate().unwrap();
+        let (phone, _) = syauth_core::vault_identity::generate().unwrap();
+        let mut bytes = hex::decode(include_str!("../../syauth-core/testdata/vault-enrollment.hex").trim()).unwrap();
+        let certificates: Vec<u8> = [host.as_ref(), phone.as_ref()]
+            .into_iter()
+            .flat_map(|cert| [(cert.len() as u32).to_be_bytes().as_slice(), cert].concat())
+            .collect();
+        bytes.splice(158..168, certificates);
+        let metadata = EnrollmentMetadata::from_phone_record(&bytes, [9; 6]).unwrap();
+        let keys = syauth_core::InMemoryKeyStore::new();
+        assert!(metadata.prepare_tls(&keys).is_err());
+        keys.put(&metadata.host_key_id(), &key).unwrap();
+        assert!(metadata.prepare_tls(&keys).is_ok());
+    }
+    #[test]
     fn metadata_schema_rejects_unknown_private_key_fields() {
         let mut value = serde_json::to_value(fixture()).unwrap();
         assert!(decode_metadata(&serde_json::to_vec(&value).unwrap()).is_ok());
@@ -279,6 +336,10 @@ mod tests {
     #[test]
     fn metadata_rejects_wrong_version_missing_identities_and_unbounded_certificates() {
         for metadata in [
+            EnrollmentMetadata {
+                uid: u32::MAX,
+                ..fixture()
+            },
             EnrollmentMetadata { version: 2, ..fixture() },
             EnrollmentMetadata {
                 account: [0; 32],
