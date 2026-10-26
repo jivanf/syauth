@@ -588,6 +588,19 @@ Subsequent PAM tests with this deployed verifier returned successful authenticat
 and the daemon recorded `outcome=ok`. This verifies the existing PAM channel, not
 the still-unprovisioned persistent vault channel.
 
+The October 26 deployment was then updated to source `9163e6b`, including
+confirmed enrollment commands and validated vault runtime-directory preparation.
+Installed verifier SHA-256:
+`65107d47e3006dd9cfc82f6c041461a3a6ed4eb70719982b3f8a05d2b16d7f30`.
+Installed `/usr/local/bin/syauth` SHA-256:
+`56003f7e876494c5b8e566d33ff464edcd9e7e5aa506a2acac2edf3d92c576e5`.
+Both are root-owned mode 0755. The prior verifier and CLI are retained in
+`/usr/local/libexec/syauth-rollback.Yd1I9Fkj/`. The service restarted successfully,
+BlueZ accepted GATT registration, and `/run/syauth` remained root-owned 0700 with
+a root-owned 0600 PAM socket. No vault flags, credential drop-in or PAM settings
+were enabled/changed. This startup check does not replace a live approval test
+or establish persistent vault unlock; confirmed phone enrollment remains absent.
+
 Local TLS identity generation now uses rcgen/AWS-LC Ed25519 with rcgen's zeroize
 feature and wiping owners. The mobile `VaultIdentity` handle exposes its public
 certificate and allows a single private-key transfer for encrypted storage.
