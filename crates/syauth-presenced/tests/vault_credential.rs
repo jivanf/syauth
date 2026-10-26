@@ -12,12 +12,20 @@ fn rejects_unbounded_identity_before_spawning_a_process() {
 }
 
 #[test]
+fn rejects_unbounded_encrypted_identity() {
+    for value in [vec![], vec![1; 4097]] {
+        assert!(syauth_presenced::vault_credential::decrypt_host_identity(&value).is_err());
+    }
+}
+
+#[test]
 fn non_root_cannot_encrypt_even_a_valid_transport_identity() {
     if nix::unistd::geteuid().is_root() {
         return;
     }
     let (_, key) = syauth_core::vault_identity::generate().unwrap();
     assert!(encrypt_host_identity(key).is_err());
+    assert!(syauth_presenced::vault_credential::decrypt_host_identity(&[1; 32]).is_err());
 }
 
 #[test]
@@ -41,6 +49,10 @@ fn real_systemd_roundtrip_preserves_identity_and_rejects_wrong_name() {
         .unwrap()
         .0;
     corrupted[position] = if corrupted[position] == b'A' { b'B' } else { b'A' };
+    let restored = syauth_presenced::vault_credential::decrypt_host_identity(&encrypted).unwrap();
+    assert!(*restored == *key);
+    assert!(syauth_presenced::vault_credential::decrypt_host_identity(&corrupted).is_err());
+    assert!(syauth_presenced::vault_credential::decrypt_host_identity(b"invalid credential").is_err());
     let correct_name = syauth_presenced::vault_credential::HOST_CREDENTIAL_NAME;
     for (name, input, expected_success) in [
         (correct_name, &encrypted, true),

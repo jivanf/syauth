@@ -6,6 +6,17 @@
 
 ## 1. Journey
 
+### In-memory pending identity validation
+
+`vault_credential::decrypt_host_identity` restores the approved encrypted host
+identity only into bounded wiping memory. `PendingEnrollment::validate_response_identity`
+checks the original offer/current bond and validates the restored key against the
+host certificate using the existing mandatory TLS policy. Missing APIs first
+failed compilation; the real systemd credential test and all five root pending
+tests then passed, including a swapped valid encrypted key and malformed phone
+certificate. No keyring, active enrollment, service or phone state is changed.
+Final explicit confirmation/publication and restart acceptance remain open.
+
 ### Protected response review and live phone exchange
 
 `PendingEnrollment::review_response` checks the returned original bytes against

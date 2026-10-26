@@ -129,7 +129,7 @@ impl EnrollmentMetadata {
             .ok_or(EnrollmentError)?;
         self.tls_with_key(secret)
     }
-    fn tls_with_key(&self, mut secret: zeroize::Zeroizing<Vec<u8>>) -> Result<rustls::ServerConfig, EnrollmentError> {
+    pub(crate) fn tls_with_key(&self, mut secret: zeroize::Zeroizing<Vec<u8>>) -> Result<rustls::ServerConfig, EnrollmentError> {
         validate_metadata(self)?;
         let mut roots = rustls::RootCertStore::empty();
         roots.add(self.phone_certificate.clone().into()).map_err(|_| EnrollmentError)?;

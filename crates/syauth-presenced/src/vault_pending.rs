@@ -58,6 +58,19 @@ pub struct PendingEnrollment {
 }
 
 impl PendingEnrollment {
+    /// Validate the response and restored host key without publishing state or granting consent.
+    // SPEC-DEVIATION: §3.2 D6 — DEV-006 encrypted identity validation — see docs/known-gaps.md
+    pub fn validate_response_identity(
+        &self,
+        bytes: &[u8],
+        bond: &syauth_core::Bond,
+    ) -> Result<crate::vault_enrollment::EnrollmentMetadata, EnrollmentError> {
+        self.review_response(bytes, bond)?;
+        let metadata = crate::vault_enrollment::EnrollmentMetadata::from_phone_record(bytes, self.phone_address)?;
+        let key = crate::vault_credential::decrypt_host_identity(&self.encrypted_identity).map_err(|_| EnrollmentError)?;
+        metadata.tls_with_key(key)?;
+        Ok(metadata)
+    }
     /// Review against protected original bytes and the current bond; never grants consent.
     pub fn review_response<'a>(
         &self,

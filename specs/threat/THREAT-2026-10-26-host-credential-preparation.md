@@ -24,8 +24,8 @@ remains responsible for selecting the host TLS identity, never vault material.
 | Child process | Absolute trusted binary | Cleared environment, fixed backend/name | Opaque errors | Stdin only, stderr discarded, no raw stdout | Five-second exit deadline; child killed/reaped | No shell or caller arguments |
 | Output | Systemd credential name | Authenticated credential format | No install claimed | Ciphertext only | 64 KiB output bound | No runtime configuration writes |
 
-The bounded key fits a Linux pipe buffer; after writing it the PKCS#8 owner is
-dropped. The signer is dropped before spawning. Ciphertext is read after successful
+The bounded input fits a Linux pipe buffer; the PKCS#8 owner is dropped when the
+operation returns. The signer is dropped before spawning. Output is read after successful
 child exit; excessive child output can fill its pipe and cause deadline failure,
 not unbounded memory growth. The guard kills/reaps an unfinished child on errors.
 The trusted host-encryption executable is assumed not to leave descendants holding
@@ -57,3 +57,23 @@ Pipe buffers, subprocess memory, OS paging and all crypto-provider allocations
 are not claimed universally wiped. No new risk acceptance is inferred. Durable
 root-only output storage, confirmed enrollment, boot restoration and recovery are
 still required. A successful encryption test does not close those gates.
+
+## In-memory enrollment validation
+
+`decrypt_host_identity` uses the same root-only, fixed-name, cleared-environment
+process boundary. Encrypted input is limited to 4096 bytes to fit the initial
+pipe write; larger pending credentials fail closed even though the pending schema
+allows 8192 bytes. Restored output is bounded to 4096 bytes, preallocated in a
+`Zeroizing` owner to avoid reallocating plaintext, and never printed or persisted.
+Non-success child exit discards output. The existing trusted-executable and OS
+memory limitations above still apply; this does not add TPM protection.
+
+`PendingEnrollment::validate_response_identity` first reuses original-offer and
+current-bond review, then builds the mandatory TLS server configuration using the
+restored key. It neither writes a keyring nor publishes active metadata. Root
+tests use actual systemd credentials: the correct identity succeeds, a different
+valid encrypted identity passes public review but fails certificate/key validation,
+and malformed phone certificates fail. The credential test rejects corrupted and
+malformed ciphertext. These tests address tampering/identity substitution; they
+do not prove consent or successful phone enrollment. No new accepted risk or
+change to the ten domain abuse paths above is introduced.

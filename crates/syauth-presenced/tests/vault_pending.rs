@@ -50,6 +50,8 @@ fn response_review_binds_original_offer_and_current_confirmed_phone() {
     let (certificate, _) = syauth_core::vault_identity::generate().unwrap();
     let response = phone_response(&offer, certificate.as_ref());
     assert!(pending.review_response(&response, &bond()).is_ok());
+    assert!(pending.validate_response_identity(&response, &bond()).is_ok());
+    assert!(pending.validate_response_identity(&phone_response(&offer, &[1]), &bond()).is_err());
     let mut changed = response.clone();
     changed[26] ^= 1;
     assert!(pending.review_response(&changed, &bond()).is_err());
@@ -57,6 +59,14 @@ fn response_review_binds_original_offer_and_current_confirmed_phone() {
     revoked.status = syauth_core::BondStatus::Revoked { reason: "test".into() };
     assert!(pending.review_response(&response, &revoked).is_err());
     assert_eq!(PendingEnrollment::load(&path).unwrap().offer(), offer);
+    let bundle = path.join("bundle.json");
+    let mut value: serde_json::Value = serde_json::from_slice(&std::fs::read(&bundle).unwrap()).unwrap();
+    let (_, other_key) = syauth_core::vault_identity::generate().unwrap();
+    value["encrypted_identity"] = serde_json::json!(syauth_presenced::vault_credential::encrypt_host_identity(other_key).unwrap());
+    std::fs::write(&bundle, serde_json::to_vec(&value).unwrap()).unwrap();
+    let mismatched = PendingEnrollment::load(&path).unwrap();
+    assert!(mismatched.review_response(&response, &bond()).is_ok());
+    assert!(mismatched.validate_response_identity(&response, &bond()).is_err());
 }
 
 #[test]

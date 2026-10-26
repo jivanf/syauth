@@ -28,6 +28,13 @@ is not a runtime transport or enrollment mechanism. Runtime remains BLE-only.
 
 ## Cryptographic contract
 
+Before publishing enrollment, the desktop can validate its pending encrypted
+identity in memory with `PendingEnrollment::validate_response_identity`. This
+checks the protected offer, current bond and host certificate/key match, without
+installing anything. The helper accepts encrypted credentials up to 4096 bytes;
+oversized or corrupt credentials fail closed. It is not a replacement for the
+user's two-sided fingerprint comparison or the unfinished activation command.
+
 ### Public host offer format
 
 The proposed file exchange uses `SYVOFR01`, encoded as a two-byte big-endian
