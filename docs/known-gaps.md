@@ -91,6 +91,12 @@ Commit `64c69ad` exposes that preparation through
 activation. Its real BlueZ test used only a disposable synthetic account binding;
 actual enrollment and boot acceptance remain open.
 
+Commit `9e2117d` adds in-memory restoration in `vault_credential.rs` and pending
+certificate/key validation in `vault_pending.rs`, under the same approval and
+source markers. It writes neither plaintext files nor keyring entries and grants
+no enrollment consent. Real systemd tests reject corrupted credentials and a
+valid encrypted identity for the wrong host certificate. Activation remains open.
+
 **Closure condition:** Replace this approved boot storage extension with a
 specified and verified hardware-backed desktop identity backend, or formally
 revise D6 to include the approved storage contract. This row remains open until

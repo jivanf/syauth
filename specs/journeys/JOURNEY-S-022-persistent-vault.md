@@ -16,6 +16,10 @@ failed compilation; the real systemd credential test and all five root pending
 tests then passed, including a swapped valid encrypted key and malformed phone
 certificate. No keyring, active enrollment, service or phone state is changed.
 Final explicit confirmation/publication and restart acceptance remain open.
+Workspace verification: 595 passed, zero failed, 16 gated tests skipped; the six
+credential/pending root tests were run separately and passed. `make lint` passed
+clippy/formatting and failed only the three already documented dependency
+advisories; no advisory was suppressed. Source commit: `9e2117d`.
 
 ### Protected response review and live phone exchange
 
