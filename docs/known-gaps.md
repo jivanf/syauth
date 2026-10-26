@@ -86,6 +86,11 @@ root-only pending enrollment bundles. Its source carries the DEV-006 marker.
 It does not activate the
 identity, store vault keys or change the approval requirement.
 
+Commit `64c69ad` exposes that preparation through
+`crates/syauth-cli/src/vault_prepare.rs`, with the same DEV-006 marker and no
+activation. Its real BlueZ test used only a disposable synthetic account binding;
+actual enrollment and boot acceptance remain open.
+
 **Closure condition:** Replace this approved boot storage extension with a
 specified and verified hardware-backed desktop identity backend, or formally
 revise D6 to include the approved storage contract. This row remains open until
