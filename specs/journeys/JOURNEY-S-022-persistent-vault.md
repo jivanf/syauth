@@ -106,6 +106,10 @@ App APK SHA-256: `df5f30b95eb3adc92ea24515b3dff76feb9a221d82ed01a7e463d929d89ae6
 Clippy and formatting passed; `make lint` still fails the three recorded
 RUSTSEC-2026-0370/0371/0372 maintenance advisories. No advisory was suppressed.
 FFI review: `specs/audits/FFI-2026-10-26-vault-identity.md`.
+The installed identity-generation build also passed the four-fingerprint
+`VaultBiometricRoundTripTest`: disposable data roundtrip, wrong binding and
+modified ciphertext rejection. This is hardware regression evidence, not a
+completed enrollment or live Bitwarden unlock.
 
 Protocol: `docs/vault-channel.md`. Shared policy: `crates/syauth-core/src/vault_tls.rs`.
 Tests: `crates/syauth-core/tests/vault_tls.rs`.
