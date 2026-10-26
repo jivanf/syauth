@@ -232,6 +232,76 @@ fn systemd_restores_identity_in_fresh_private_keyrings() {
 }
 
 #[test]
+#[ignore = "requires authorized root strace fault injection; disposable enrollment storage only"]
+fn storage_failures_and_process_death_preserve_existing_state() {
+    use std::{path::PathBuf, process::Command};
+    assert!(nix::unistd::geteuid().is_root());
+    if let Some(mode) = std::env::var_os("SYAUTH_FAULT_MODE") {
+        let target = PathBuf::from(std::env::var_os("SYAUTH_FAULT_TARGET").unwrap());
+        if mode == "prepare" {
+            assert!(PendingEnrollment::create(&target, request(&bond())).is_err());
+        } else {
+            assert_eq!(mode, "publish");
+            let source = PathBuf::from(std::env::var_os("SYAUTH_FAULT_SOURCE").unwrap());
+            let pending = PendingEnrollment::load(&source.join("pending")).unwrap();
+            let bytes = std::fs::read(source.join("response.bin")).unwrap();
+            let digest = pending.review_response(&bytes, &bond()).unwrap().confirmation_fingerprint();
+            assert!(pending.publish_confirmed(&bytes, &bond(), &target, &digest).is_err());
+        }
+        return;
+    }
+    let parent = tempfile::tempdir_in("/run").unwrap();
+    let pending_path = parent.path().join("pending");
+    let offer = PendingEnrollment::create(&pending_path, request(&bond())).unwrap();
+    let (certificate, _) = syauth_core::vault_identity::generate().unwrap();
+    let response = phone_response(&offer, certificate.as_ref());
+    std::fs::write(parent.path().join("response.bin"), &response).unwrap();
+    let pending = PendingEnrollment::load(&pending_path).unwrap();
+    let digest = pending.review_response(&response, &bond()).unwrap().confirmation_fingerprint();
+    for mode in ["prepare", "publish"] {
+        for fault in ["error=EIO", "signal=SIGKILL"] {
+            for boundary in 1..=5 {
+                let target = parent.path().join(format!("{mode}-{fault}-{boundary}"));
+                let result = Command::new("/usr/bin/strace")
+                    .args(["-f", "-qq", "-o", "/dev/null", "-e", "trace=fsync", "-e"])
+                    .arg(format!("inject=fsync:{fault}:when={boundary}"))
+                    .arg(std::env::current_exe().unwrap())
+                    .args(["--ignored", "--exact", "storage_failures_and_process_death_preserve_existing_state"])
+                    .env("SYAUTH_FAULT_MODE", mode)
+                    .env("SYAUTH_FAULT_TARGET", &target)
+                    .env("SYAUTH_FAULT_SOURCE", parent.path())
+                    .output()
+                    .unwrap();
+                assert_eq!(
+                    result.status.success(),
+                    fault == "error=EIO",
+                    "fault={fault} boundary={boundary} mode={mode}: {} {}",
+                    String::from_utf8_lossy(&result.stdout),
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                if fault == "signal=SIGKILL" {
+                    use std::os::unix::process::ExitStatusExt;
+                    assert!(result.status.signal() == Some(9) || result.status.code() == Some(137));
+                }
+                assert!(target.is_dir());
+                if mode == "prepare" {
+                    assert!(PendingEnrollment::create(&target, request(&bond())).is_err());
+                    if boundary <= 2 {
+                        assert!(PendingEnrollment::load(&target).is_err());
+                    }
+                } else {
+                    assert!(pending.publish_confirmed(&response, &bond(), &target, &digest).is_err());
+                    if boundary <= 2 {
+                        assert!(!target.join("enrollment.json").exists());
+                    }
+                }
+                assert_eq!(PendingEnrollment::load(&pending_path).unwrap().offer(), offer);
+            }
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires authorized root systemd host encryption; disposable /run directory only"]
 fn root_preparation_survives_reopen_and_refuses_overwrite() {
     use std::os::unix::fs::MetadataExt;

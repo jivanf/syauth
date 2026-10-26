@@ -78,9 +78,8 @@ prompt flush, successful synthetic publication, wrong comparison digest,
 destination symlinks, existing destinations and private file/directory modes.
 The root CLI test also invokes the real binary through an actual pseudoterminal
 with synthetic confirmation input and checks that its published metadata loads.
-The accepted root/OS durability limitations above are unchanged. Fault injection
-at each fsync, actual interactive two-sided enrollment and boot acceptance are
-not proved by these tests and remain open S-022 work.
+The accepted root/OS durability limitations above are unchanged. Actual
+interactive two-sided enrollment and boot acceptance remain open S-022 work.
 
 Relay, replay, MitM and rogue bonding: this performs no radio or pairing action;
 existing bonded identity is only a prerequisite, not consent to new TLS pins.
@@ -106,15 +105,34 @@ loader tests exercise its no-symlink/hardlink and ownership restrictions.
 Stressors include concurrent callers, interruption before/after every fsync,
 disk exhaustion, missing host encryption secret, revoked/changed bond, wrong
 account/UID, swapped address roles, malicious paths, malformed bundle, credential
-corruption and attempted overwrite. Interruption fault injection and
-full command integration are not claimed by the current tests. Owner: S-022.
-They remain required before the real enrollment entry point is offered. Durable
+corruption and attempted overwrite. Fault injection below covers the five sync
+boundaries in preparation and publication; physical power loss and full live
+enrollment remain unverified. Owner: S-022. Durable
 readiness means preparation finished, never that human confirmation happened.
 
 Known residual risks: privileged caller correctness and root compromise, the
 approved host-secret backend limitation, public-export metadata disclosure, and
 filesystem/device durability outside successful fsync guarantees. No additional
 risk acceptance or SPEC weakening is inferred from this implementation.
+
+### Durable-boundary failure injection
+
+The root-only `storage_failures_and_process_death_preserve_existing_state` test
+uses actual filesystem operations with strace injecting EIO or SIGKILL at each
+of the five fsync calls in preparation and publication (20 cases). It follows
+the Rust test thread; traces are discarded and no data syscalls are logged.
+All injected I/O failures return failure; killed processes are verified as
+SIGKILL termination, not mistaken assertion failures. Created partial directories
+remain present and retries refuse replacement. Before the readiness/metadata
+write, reopening pending state fails or confirmed metadata is absent. The
+protected source offer survives all publication attempts unchanged.
+
+A failure after writing the final marker/metadata can leave parseable files;
+that does not turn the failed command into successful publication or authorize
+service activation. Operators must preserve and inspect such state, as documented.
+This checks process death and reported filesystem errors, not physical power loss
+or dishonest storage-device flush guarantees. Fixtures contain only disposable
+TLS identities and synthetic account bindings, and are removed after the test.
 
 ## Service credential and socket-directory deployment
 

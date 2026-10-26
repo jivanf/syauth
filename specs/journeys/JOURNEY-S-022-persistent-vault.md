@@ -6,6 +6,17 @@
 
 ## 1. Journey
 
+### Durable-boundary fault injection
+
+The root integration test now injects EIO and SIGKILL at every fsync boundary in
+both pending preparation and confirmed publication. All 20 cases passed using
+real filesystem calls and disposable TLS/account data. Failed operations retain
+partial directories, retries refuse overwrite, and the original protected offer
+remains unchanged. Early failures cannot load ready state or publish metadata.
+Late failures may leave parseable files; only successful command completion plus
+the explicit comparison decision permits deployment. Physical power-loss behavior
+and actual phone/Bitwarden restart acceptance remain unverified.
+
 ### Systemd identity restoration and separate socket directory
 
 Added an optional encrypted-credential drop-in and a root integration test using
