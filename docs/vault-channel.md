@@ -327,6 +327,15 @@ host label, account label). Labels are bounded printable ASCII. Certificate
 parsing and key matching remain enforced by the native TLS constructor, not by
 successful metadata decoding. The record contains no private key or vault data.
 
+`confirmationFingerprint()` is the lowercase 64-hex-character SHA-256 of the
+complete `SYVENR01` encoded public record, including both certificate pins, the
+canonical binding, phone identity, address, alias and labels. Compare the full
+value on independently trusted desktop and phone displays; a fingerprint carried
+beside an untrusted record authenticates nothing. Computing or matching this value
+does not grant consent or call the installer. The confirmation UI and desktop
+exchange are still required. An independent Node test vector and every accepted
+single-byte mutation of the fixture pin the digest coverage.
+
 `VaultEnrollmentStore` uses AtomicFile and must be constructed with the app's
 `noBackupFilesDir`. It accepts a write only after the caller's explicit enrollment
 confirmation, refuses existing/partial files, bounds reads to 16 KiB and rejects

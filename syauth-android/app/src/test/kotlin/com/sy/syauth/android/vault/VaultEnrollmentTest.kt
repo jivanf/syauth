@@ -5,11 +5,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VaultEnrollmentTest {
+    @Test fun confirmationFingerprintMatchesIndependentRecordVector() {
+        assertEquals(
+            "27c0326a427ae0e18d6f40a541a82cbd0976fab821b02238194c03c492b7a2e2",
+            enrollment().confirmationFingerprint(),
+        )
+    }
     @Test fun rejectsTruncationTrailingBytesAndOversizedRecords() {
         val bytes = enrollment().encode()
         for (length in bytes.indices) assertThrows(Exception::class.java) { VaultEnrollment.decode(bytes.copyOf(length)) }
         for (invalid in listOf(bytes + byteArrayOf(0), ByteArray(16385), bytes.copyOf().also { it[2] = 0 }))
             assertThrows(Exception::class.java) { VaultEnrollment.decode(invalid) }
+    }
+    @Test fun confirmationCoversEveryAcceptedSingleByteRecordChange() {
+        val value = enrollment()
+        val encoded = value.encode()
+        for (index in encoded.indices) {
+            val altered = encoded.copyOf().also { it[index] = (it[index].toInt() xor 1).toByte() }
+            val candidate = runCatching { VaultEnrollment.decode(altered) }.getOrNull() ?: continue
+            assertNotEquals("Changed byte $index", value.confirmationFingerprint(), candidate.confirmationFingerprint())
+        }
+        assertEquals(value.confirmationFingerprint(), VaultEnrollment.decode(encoded).confirmationFingerprint())
     }
     @Test fun callerMutationCannotChangeEnrollment() {
         val identity = ByteArray(32) { 1 }

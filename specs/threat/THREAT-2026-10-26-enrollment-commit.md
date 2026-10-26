@@ -40,6 +40,15 @@ file writes. Runtime revalidation rejects a removed/replaced bond. Crash recover
 durable revocation and explicit confirmation UI remain open S-022 gates. A method
 named `installConfirmed` must never be treated as proof that the user consented.
 
+The public record now exposes its full SHA-256 confirmation fingerprint. This
+binds all serialized fields, not just the TLS certificate, and introduces no key
+storage or network path. It is not a signature: an attacker replacing a record
+can also replace a digest delivered through the same channel. Only independent
+trusted displays and explicit user comparison can authenticate the exchange.
+No UI currently consumes this method, and MitM/rogue enrollment are not marked
+mitigated by its existence. Tests pin an independently generated digest and reject
+digest equality after every accepted single-byte mutation of the fixture.
+
 ## Test mapping
 
 - Host: missing bond produces no public record and wipes its input.

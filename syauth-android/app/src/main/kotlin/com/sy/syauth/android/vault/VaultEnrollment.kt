@@ -23,6 +23,9 @@ class VaultEnrollment(
     private val phoneCert = phoneCertificate.also { require(it.size in 1..MAX_CERT_BYTES) }.copyOf()
     fun matchesBond(peerId: String, phoneIdentity: ByteArray): Boolean =
         this.peerId == peerId && java.security.MessageDigest.isEqual(identity, phoneIdentity)
+    /** Full public-record SHA-256 for out-of-band comparison; not proof of consent. */
+    fun confirmationFingerprint(): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(encode()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
     /** Validate certificate/key compatibility without networking; consumes and wipes key. */
     fun validateIdentity(privateKey: ByteArray) {
         try { uniffi.syauth_mobile.VaultSession(hostCert, phoneCert, privateKey).use { it.cancel() } }

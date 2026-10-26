@@ -6,6 +6,18 @@
 
 ## 1. Journey
 
+### October 26 confirmation fingerprint prerequisite
+
+`VaultEnrollment.confirmationFingerprint()` hashes the complete public record,
+including both certificate pins and all binding fields. `VaultEnrollmentTest`
+pins an independently generated digest, round-trip stability and digest changes
+for every accepted single-byte mutation. The initial test failed because the
+method was absent; the implementation then passed the Android host suite with
+native TLS enabled. This is not an enrollment UI or evidence of user consent.
+The confirmation exchange, provisioning, restart and recovery gates remain open.
+`make lint` still fails on the three previously documented dependency maintenance
+advisories; no suppressions or dependency-policy changes were introduced.
+
 After restarting my desktop, I want to unlock Bitwarden with my phone fingerprint
 without persisting an unprotected vault key or losing password recovery.
 
