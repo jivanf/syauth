@@ -45,6 +45,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Cmd {
+    /// Confirm compared phone enrollment interactively; never starts the verifier.
+    ConfirmVaultEnrollment(syauth_cli::vault_confirm::ConfirmOpts),
     /// Review a phone response against root-protected pending state and the current bond.
     ReviewVaultEnrollment {
         path: std::path::PathBuf,
@@ -120,6 +122,7 @@ fn main() -> ExitCode {
 
 async fn dispatch(cli: Cli) -> Result<()> {
     match cli.cmd {
+        Cmd::ConfirmVaultEnrollment(opts) => syauth_cli::vault_confirm::run(&opts),
         Cmd::ReviewVaultEnrollment {
             path,
             pending,

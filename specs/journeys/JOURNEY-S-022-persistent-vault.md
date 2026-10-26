@@ -6,6 +6,27 @@
 
 ## 1. Journey
 
+### Explicit desktop confirmation and publication
+
+`confirm-vault-enrollment` requires a terminal and a bounded exact comparison
+phrase, validates the encrypted identity before display, and rereads protected
+pending/bond state after input. `PendingEnrollment::publish_confirmed` creates a
+new private directory, writes the encrypted identity first and public metadata
+last, synchronizes both, and refuses replacement. It never starts the verifier.
+The library cannot prove human consent: the command explicitly requires the
+user to compare both fingerprints and confirm the phone before answering.
+
+The missing publication API first failed compilation. Root tests then passed
+wrong digest, revoked bond, dangling symlink, duplicate destination, permissions,
+and valid publication. The CLI rejects piped acceptance; its confirmation flow
+rejects empty/wrong input and revocation during display before writing anything.
+Synthetic success does not close real phone enrollment or service activation.
+The actual command also passed under `/usr/bin/script` with a real pseudoterminal
+and synthetic comparison input, publishing loadable private metadata in a
+disposable root directory. Workspace tests: 596 passed, zero failed, 17 gated
+skips; six root pending tests and the root CLI test passed separately. The lint
+gate still fails only the three documented dependency maintenance advisories.
+
 ### In-memory pending identity validation
 
 `vault_credential::decrypt_host_identity` restores the approved encrypted host

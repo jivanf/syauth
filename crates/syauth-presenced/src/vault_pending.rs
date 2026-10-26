@@ -58,6 +58,30 @@ pub struct PendingEnrollment {
 }
 
 impl PendingEnrollment {
+    /// Publish only after the caller obtains explicit human confirmation of this full digest.
+    /// The digest binds that decision to exact bytes; it is not itself proof of consent.
+    /// Existing or incomplete destinations are never replaced. This does not enable a service.
+    // SPEC-DEVIATION: §3.2 D6 — DEV-006 confirmed encrypted identity storage — see docs/known-gaps.md
+    pub fn publish_confirmed(
+        &self,
+        bytes: &[u8],
+        bond: &syauth_core::Bond,
+        directory: &Path,
+        compared: &[u8; 32],
+    ) -> Result<(), EnrollmentError> {
+        if self.review_response(bytes, bond)?.confirmation_fingerprint() != *compared {
+            return Err(EnrollmentError);
+        }
+        let metadata = self.validate_response_identity(bytes, bond)?;
+        check_ancestors(directory)?;
+        let encoded = serde_json::to_vec(&metadata).map_err(|_| EnrollmentError)?;
+        fs::DirBuilder::new().mode(0o700).create(directory).map_err(|_| EnrollmentError)?;
+        write_new(&directory.join("syauth-vault-host.cred"), &self.encrypted_identity)?;
+        sync_directory(directory)?;
+        write_new(&directory.join("enrollment.json"), &encoded)?;
+        sync_directory(directory)?;
+        sync_directory(directory.parent().ok_or(EnrollmentError)?)
+    }
     /// Validate the response and restored host key without publishing state or granting consent.
     // SPEC-DEVIATION: §3.2 D6 — DEV-006 encrypted identity validation — see docs/known-gaps.md
     pub fn validate_response_identity(
@@ -190,4 +214,8 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), EnrollmentError> {
         .open(path)
         .map_err(|_| EnrollmentError)?;
     file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|_| EnrollmentError)
+}
+
+fn sync_directory(path: &Path) -> Result<(), EnrollmentError> {
+    File::open(path).and_then(|file| file.sync_all()).map_err(|_| EnrollmentError)
 }

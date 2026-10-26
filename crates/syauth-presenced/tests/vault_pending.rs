@@ -81,6 +81,39 @@ fn ordinary_user_cannot_create_pending_state() {
 }
 
 #[test]
+#[ignore = "requires authorized root systemd encryption; disposable confirmed publication"]
+fn publication_requires_compared_record_and_refuses_existing_destination() {
+    let parent = tempfile::tempdir_in("/run").unwrap();
+    let offer = PendingEnrollment::create(&parent.path().join("pending"), request(&bond())).unwrap();
+    let pending = PendingEnrollment::load(&parent.path().join("pending")).unwrap();
+    let (certificate, _) = syauth_core::vault_identity::generate().unwrap();
+    let response = phone_response(&offer, certificate.as_ref());
+    let destination = parent.path().join("confirmed");
+    assert!(pending.publish_confirmed(&response, &bond(), &destination, &[0; 32]).is_err());
+    assert!(!destination.exists());
+    let fingerprint = pending.review_response(&response, &bond()).unwrap().confirmation_fingerprint();
+    let mut revoked = bond();
+    revoked.status = syauth_core::BondStatus::Revoked { reason: "test".into() };
+    assert!(pending.publish_confirmed(&response, &revoked, &destination, &fingerprint).is_err());
+    assert!(!destination.exists());
+    std::os::unix::fs::symlink(parent.path().join("absent"), &destination).unwrap();
+    assert!(pending.publish_confirmed(&response, &bond(), &destination, &fingerprint).is_err());
+    std::fs::remove_file(&destination).unwrap();
+    pending.publish_confirmed(&response, &bond(), &destination, &fingerprint).unwrap();
+    let metadata_path = destination.join("enrollment.json");
+    let metadata = syauth_presenced::vault_enrollment::EnrollmentMetadata::load(&metadata_path).unwrap();
+    assert_eq!(metadata.account, [3; 32]);
+    let original = std::fs::read(&metadata_path).unwrap();
+    assert!(pending.publish_confirmed(&response, &bond(), &destination, &fingerprint).is_err());
+    assert_eq!(std::fs::read(&metadata_path).unwrap(), original);
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(std::fs::metadata(&destination).unwrap().mode() & 0o777, 0o700);
+    for name in ["enrollment.json", "syauth-vault-host.cred"] {
+        assert_eq!(std::fs::metadata(destination.join(name)).unwrap().mode() & 0o777, 0o600);
+    }
+}
+
+#[test]
 #[ignore = "requires authorized root systemd host encryption; disposable /run directory only"]
 fn root_preparation_survives_reopen_and_refuses_overwrite() {
     use std::os::unix::fs::MetadataExt;

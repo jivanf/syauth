@@ -33,7 +33,36 @@ identity in memory with `PendingEnrollment::validate_response_identity`. This
 checks the protected offer, current bond and host certificate/key match, without
 installing anything. The helper accepts encrypted credentials up to 4096 bytes;
 oversized or corrupt credentials fail closed. It is not a replacement for the
-user's two-sided fingerprint comparison or the unfinished activation command.
+user's two-sided fingerprint comparison or service activation.
+
+### Confirming a reviewed phone response
+
+After preparing/importing/exporting the public exchange, run the confirmation
+command in an interactive terminal as root. Substitute the actual protected
+pending directory, public response path and existing peer identifier:
+
+```sh
+sudo syauth confirm-vault-enrollment /path/to/phone-response.bin \
+  --pending /var/lib/syauth/vault-pending \
+  --peer EXISTING_PEER_ID \
+  --destination /var/lib/syauth/vault-confirmed
+```
+
+Compare the complete displayed fingerprint with the phone, confirm enrollment
+on the phone, then type the exact `CONFIRM` phrase shown by the terminal. Do not
+pipe an answer or confirm a mismatch. Cancellation, EOF and wrong answers write
+nothing. The command rechecks the protected bond after the prompt. It publishes
+`syauth-vault-host.cred` (encrypted transport identity) and `enrollment.json`
+(public confirmed metadata) in a new 0700 directory, with 0600 files. No vault
+password or vault key is part of this file exchange.
+
+Existing destinations are never overwritten. After a storage failure, preserve
+the pending and partial confirmed state for inspection; do not point the service
+at it or blindly delete/recreate keys. Phone confirmation may already have
+succeeded, so restarting the exchange can require explicit phone recovery.
+Successful publication does not enable the verifier, prove a live phone TLS
+connection, or verify Bitwarden restart unlock. Those deployment and acceptance
+steps remain unfinished.
 
 ### Public host offer format
 

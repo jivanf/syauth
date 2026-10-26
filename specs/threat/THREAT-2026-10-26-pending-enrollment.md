@@ -50,6 +50,38 @@ consistency and the encrypted credential before publishing active state.
 | Reload | No symlinks/hardlinks, private root files, bounded JSON and offer | No Debug implementation or private-key output | Version/schema/marker rejection |
 | Activation | Not implemented by this API | No claim of enrollment or biometric success | No runtime service consumes pending files |
 
+## Confirmed publication boundary
+
+`publish_confirmed` binds the caller's explicit comparison decision to the full
+response digest, repeats original-offer/bond review and encrypted identity
+validation, then exclusively creates a root-only confirmed directory. It writes
+and synchronizes `syauth-vault-host.cred` first, synchronizes the directory, writes
+and synchronizes `enrollment.json` last, and synchronizes the directory and parent.
+Existing destinations, including dangling symlinks and incomplete directories,
+are rejected without replacement. A failed write leaves state for explicit
+inspection; no service must reference it after a failed command. A complete
+metadata file alone is not evidence that the command returned successfully or
+that the phone committed. Service deployment remains a separate operation.
+
+The `confirm-vault-enrollment` entry point requires terminal input and output;
+there is no acceptance flag. It validates before displaying the public record,
+requires `CONFIRM` plus the entire fingerprint on a bounded input line, then
+reloads protected pending state and the current bond after the human wait.
+This defends against stale review after revocation. A root caller can still
+synthesize terminal input or invoke the library: this is an explicit workflow
+boundary, not a defense against root. The comparison phrase contains no secret.
+The caller must actually compare both displays and confirm on the phone; receipt
+of a public response alone is not phone consent or a successful enrollment.
+
+Tests cover wrong/absent input, piped CLI acceptance, current-bond revocation at
+prompt flush, successful synthetic publication, wrong comparison digest,
+destination symlinks, existing destinations and private file/directory modes.
+The root CLI test also invokes the real binary through an actual pseudoterminal
+with synthetic confirmation input and checks that its published metadata loads.
+The accepted root/OS durability limitations above are unchanged. Fault injection
+at each fsync, actual interactive two-sided enrollment and boot acceptance are
+not proved by these tests and remain open S-022 work.
+
 Relay, replay, MitM and rogue bonding: this performs no radio or pairing action;
 existing bonded identity is only a prerequisite, not consent to new TLS pins.
 PAM misconfiguration and denial-of-unlock: no PAM changes or removal of recovery.

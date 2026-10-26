@@ -30,7 +30,7 @@ pub fn review_pending(path: &Path, pending: &Path, bonds_file: &Path, peer: &str
     display(&record, output)
 }
 
-fn display(record: &PublicEnrollment<'_>, output: &mut dyn Write) -> Result<()> {
+pub(crate) fn display(record: &PublicEnrollment<'_>, output: &mut dyn Write) -> Result<()> {
     writeln!(
         output,
         "Inspection only: no enrollment changes made. Compare the complete fingerprint on the phone."
@@ -48,7 +48,7 @@ fn display(record: &PublicEnrollment<'_>, output: &mut dyn Write) -> Result<()> 
     Ok(())
 }
 
-fn read_record(path: &Path) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_record(path: &Path) -> std::io::Result<Vec<u8>> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)

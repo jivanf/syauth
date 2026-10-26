@@ -1,6 +1,39 @@
 // Journey: specs/journeys/JOURNEY-S-022-persistent-vault.md
 use assert_cmd::Command;
 
+struct RevokeOnFlush(std::path::PathBuf, String);
+impl std::io::Write for RevokeOnFlush {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        let mut store = syauth_core::BondStore::load(&self.0).unwrap();
+        store.mark_revoked(&self.1, "revoked while comparison is displayed").unwrap();
+        store.save(&self.0).unwrap();
+        Ok(())
+    }
+}
+
+#[test]
+fn confirmation_rejects_piped_acceptance_before_reading_state() {
+    Command::cargo_bin("syauth")
+        .unwrap()
+        .args([
+            "confirm-vault-enrollment",
+            "/missing/response",
+            "--pending",
+            "/missing/pending",
+            "--peer",
+            "test",
+            "--destination",
+            "/missing/confirmed",
+        ])
+        .write_stdin("CONFIRM\n")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("requires an interactive terminal"));
+}
+
 #[test]
 #[ignore = "requires authorized root systemd encryption; disposable CLI response review"]
 fn review_command_uses_protected_offer_before_printing_fingerprint() {
@@ -68,6 +101,53 @@ fn review_command_uses_protected_offer_before_printing_fingerprint() {
         assert_eq!(result.status.success(), valid);
         if valid {
             assert!(String::from_utf8_lossy(&result.stdout).contains("SHA-256:"));
+            let opts = syauth_cli::vault_confirm::ConfirmOpts {
+                path: file.clone(),
+                pending: pending.clone(),
+                bonds_file: bonds.clone(),
+                peer: bond.peer_id.clone(),
+                destination: parent.path().join("confirmed"),
+            };
+            for answer in ["", "yes\n", "CONFIRM wrong\n"] {
+                assert!(syauth_cli::vault_confirm::confirm(&opts, &mut answer.as_bytes(), &mut Vec::new()).is_err());
+                assert!(!opts.destination.exists());
+            }
+            let record = syauth_core::vault_enrollment::PublicEnrollment::decode(&response).unwrap();
+            let digest: String = record.confirmation_fingerprint().iter().map(|byte| format!("{byte:02x}")).collect();
+            let answer = format!("CONFIRM {digest}\n");
+            let mut revoke = RevokeOnFlush(bonds.clone(), bond.peer_id.clone());
+            assert!(syauth_cli::vault_confirm::confirm(&opts, &mut answer.as_bytes(), &mut revoke).is_err());
+            assert!(!opts.destination.exists());
+            store.save(&bonds).unwrap();
+            syauth_cli::vault_confirm::confirm(&opts, &mut answer.as_bytes(), &mut Vec::new()).unwrap();
+            assert!(syauth_presenced::vault_enrollment::EnrollmentMetadata::load(&opts.destination.join("enrollment.json")).is_ok());
+            let destination = parent.path().join("terminal-confirmed");
+            let arguments = [
+                assert_cmd::cargo::cargo_bin("syauth"),
+                "confirm-vault-enrollment".into(),
+                file.clone(),
+                "--pending".into(),
+                pending.clone(),
+                "--bonds-file".into(),
+                bonds.clone(),
+                "--peer".into(),
+                bond.peer_id.clone().into(),
+                "--destination".into(),
+                destination.clone(),
+            ];
+            let command = arguments
+                .iter()
+                .map(|arg| format!("'{}'", arg.to_str().unwrap().replace('\'', "'\\''")))
+                .collect::<Vec<_>>()
+                .join(" ");
+            Command::new("/usr/bin/script")
+                .args(["-q", "-e", "-c", &command, "/dev/null"])
+                .timeout(std::time::Duration::from_secs(10))
+                .write_stdin(answer)
+                .assert()
+                .success()
+                .stdout(predicates::str::contains("Confirmed desktop enrollment saved"));
+            assert!(syauth_presenced::vault_enrollment::EnrollmentMetadata::load(&destination.join("enrollment.json")).is_ok());
         } else {
             assert!(result.stdout.is_empty());
         }

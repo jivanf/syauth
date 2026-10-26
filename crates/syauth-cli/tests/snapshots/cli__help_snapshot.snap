@@ -7,6 +7,7 @@ Phone-as-key unlock for Linux PAM
 Usage: syauth <COMMAND>
 
 Commands:
+  confirm-vault-enrollment  Confirm compared phone enrollment interactively; never starts the verifier
   review-vault-enrollment   Review a phone response against root-protected pending state and the current bond
   prepare-vault-enrollment  Prepare an inactive phone-vault enrollment; never activates or confirms it
   inspect-vault-enrollment  Inspect a public phone enrollment record without installing or authorizing it
