@@ -1,0 +1,103 @@
+// Journey: specs/journeys/S-022-enrollment-provisioning-contract.md
+use syauth_presenced::vault_pending::{HostRequest, PendingEnrollment};
+
+fn bond() -> syauth_core::Bond {
+    syauth_core::Bond {
+        peer_id: syauth_core::peer_id_from_pubkey(&[7; 32]),
+        pubkey: [7; 32],
+        name: "test phone".into(),
+        created_at: time::OffsetDateTime::UNIX_EPOCH,
+        status: syauth_core::BondStatus::Bonded,
+    }
+}
+
+fn request(bond: &syauth_core::Bond) -> HostRequest<'_> {
+    HostRequest {
+        uid: 1000,
+        account: [3; 32],
+        bond,
+        phone_address: [1; 6],
+        desktop_address: "AA:BB:CC:DD:EE:FF",
+        host_name: "test host",
+        account_name: "test account",
+    }
+}
+
+#[test]
+fn ordinary_user_cannot_create_pending_state() {
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("pending");
+    assert!(PendingEnrollment::create(&path, request(&bond())).is_err());
+    assert!(!path.exists());
+}
+
+#[test]
+#[ignore = "requires authorized root systemd host encryption; disposable /run directory only"]
+fn root_preparation_survives_reopen_and_refuses_overwrite() {
+    use std::os::unix::fs::MetadataExt;
+    assert!(nix::unistd::geteuid().is_root());
+    let parent = tempfile::tempdir_in("/run").unwrap();
+    let path = parent.path().join("pending");
+    let offer = PendingEnrollment::create(&path, request(&bond())).unwrap();
+    let reopened = PendingEnrollment::load(&path).unwrap();
+    assert_eq!(reopened.offer(), offer);
+    assert_eq!(reopened.phone_address(), [1; 6]);
+    assert_eq!(std::fs::metadata(&path).unwrap().mode() & 0o777, 0o700);
+    assert!(PendingEnrollment::create(&path, request(&bond())).is_err());
+    assert_eq!(PendingEnrollment::load(&path).unwrap().offer(), offer);
+    let bundle = path.join("bundle.json");
+    let bytes = std::fs::read(&bundle).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&bundle, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(PendingEnrollment::load(&path).is_err());
+    std::fs::set_permissions(&bundle, std::fs::Permissions::from_mode(0o600)).unwrap();
+    for malformed in [b"{}".to_vec(), vec![0; 65537]] {
+        std::fs::write(&bundle, malformed).unwrap();
+        assert!(PendingEnrollment::load(&path).is_err());
+    }
+    std::fs::write(&bundle, &bytes).unwrap();
+    assert_eq!(PendingEnrollment::load(&path).unwrap().offer(), offer);
+    std::fs::remove_file(path.join("ready")).unwrap();
+    assert!(PendingEnrollment::load(&path).is_err());
+}
+
+#[test]
+#[ignore = "requires root; validates rejection without creating credentials"]
+fn root_preparation_rejects_unconfirmed_bond_and_unsafe_parent() {
+    assert!(nix::unistd::geteuid().is_root());
+    let parent = tempfile::tempdir_in("/run").unwrap();
+    let path = parent.path().join("pending");
+    let mut revoked = bond();
+    revoked.status = syauth_core::BondStatus::Revoked { reason: "test".into() };
+    assert!(PendingEnrollment::create(&path, request(&revoked)).is_err());
+    assert!(!path.exists());
+    let unsafe_parent = tempfile::tempdir().unwrap();
+    let unsafe_path = unsafe_parent.path().join("pending");
+    assert!(PendingEnrollment::create(&unsafe_path, request(&bond())).is_err());
+    assert!(!unsafe_path.exists());
+}
+
+#[test]
+#[ignore = "requires authorized root systemd host encryption; disposable concurrent preparation"]
+fn concurrent_preparation_has_one_winner_and_preserves_its_offer() {
+    assert!(nix::unistd::geteuid().is_root());
+    let parent = tempfile::tempdir_in("/run").unwrap();
+    let path = parent.path().join("pending");
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let workers: Vec<_> = (0..2)
+        .map(|_| {
+            let path = path.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                PendingEnrollment::create(&path, request(&bond()))
+            })
+        })
+        .collect();
+    let winners: Vec<_> = workers.into_iter().filter_map(|worker| worker.join().unwrap().ok()).collect();
+    assert_eq!(winners.len(), 1);
+    assert_eq!(PendingEnrollment::load(&path).unwrap().offer(), winners[0]);
+}

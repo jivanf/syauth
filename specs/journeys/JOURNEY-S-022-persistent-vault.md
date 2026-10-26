@@ -6,6 +6,23 @@
 
 ## 1. Journey
 
+### Root-owned pending enrollment
+
+`crates/syauth-presenced/src/vault_pending.rs` implements the inactive storage
+boundary from [the provisioning contract](S-022-enrollment-provisioning-contract.md).
+It generates fresh identifiers and host TLS identity, encodes the public offer,
+encrypts the private identity through the approved helper, and persists an
+exclusive private directory with readiness last. Reload uses the existing strict
+root-file reader and the new shared canonical offer validator. No confirmation,
+command entry point, phone UI or service activation is inferred.
+
+The initial tests failed on the absent API. Non-root rejection and three opt-in
+root tests subsequently passed using disposable state and actual systemd. Tests
+exercise reopen/no-overwrite, malformed/oversized files, file permissions, missing
+readiness, revoked bonds, writable ancestry and concurrent one-winner creation. The shared validator passes the
+Android vector and rejects every truncation and trailing data. Actual enrollment,
+crash injection, deployment and restart/recovery remain open.
+
 ### Approved host credential preparation
 
 `crates/syauth-presenced/src/vault_credential.rs` consumes a bounded Ed25519

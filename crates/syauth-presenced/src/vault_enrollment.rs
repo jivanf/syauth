@@ -162,7 +162,7 @@ pub(crate) fn check_ancestors(path: &Path) -> Result<(), EnrollmentError> {
     Ok(())
 }
 
-fn read_private_file(path: &Path, owner: u32) -> Result<zeroize::Zeroizing<Vec<u8>>, EnrollmentError> {
+pub(crate) fn read_private_file(path: &Path, owner: u32) -> Result<zeroize::Zeroizing<Vec<u8>>, EnrollmentError> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)

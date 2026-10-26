@@ -81,6 +81,11 @@ environment. This is part of the same approved deviation, not a TPM substitute
 or permission to store vault keys. The journey records its actual systemd test;
 durable enrollment and boot deployment remain open.
 
+`vault_pending.rs` also uses this approved backend for inactive root-only pending
+enrollment bundles. Its source carries the DEV-006 marker; the implementation
+commit is recorded with the associated S-022 journey. It does not activate the
+identity, store vault keys or change the approval requirement.
+
 **Closure condition:** Replace this approved boot storage extension with a
 specified and verified hardware-backed desktop identity backend, or formally
 revise D6 to include the approved storage contract. This row remains open until

@@ -151,6 +151,16 @@ The opt-in root integration test also checks actual systemd rejection of a
 corrupted encrypted credential with no plaintext output, alongside the successful
 round trip and wrong-name rejection. This does not verify installed boot recovery.
 
+`vault_pending::PendingEnrollment` prepares and reopens an inactive root-only
+bundle containing the original public offer, selected phone address and encrypted
+host identity. Preparation uses fresh random host/enrollment identifiers and a
+fresh locally generated TLS identity, refuses replacement, and writes readiness
+last. Missing readiness or invalid storage fails closed. Its library caller must
+still load the trusted current bond/account, check for active enrollment and run
+the explicit confirmation exchange. No setup command or runtime activation is
+provided by this storage API. Incomplete directories require explicit recovery;
+do not delete or replace them automatically.
+
 Host verification on October 23 used disposable synthetic text, not an identity
 or vault key. `systemd-creds encrypt --with-key=host --name=syauth-vault-test`
 fed two successive transient root services with `LoadCredentialEncrypted=` and

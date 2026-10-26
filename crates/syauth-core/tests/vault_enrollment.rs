@@ -2,6 +2,19 @@
 use syauth_core::vault_enrollment::PublicEnrollment;
 
 #[test]
+fn saved_host_offer_requires_complete_canonical_input() {
+    use syauth_core::vault_enrollment::validate_host_offer;
+    let offer = hex::decode(include_str!("../../../syauth-android/app/src/test/resources/vault-offer.hex").trim()).unwrap();
+    assert!(validate_host_offer(&offer).is_ok());
+    for end in 0..offer.len() {
+        assert!(validate_host_offer(&offer[..end]).is_err());
+    }
+    let mut trailing = offer;
+    trailing.push(0);
+    assert!(validate_host_offer(&trailing).is_err());
+}
+
+#[test]
 fn host_offer_writer_matches_android_fixture() {
     let bytes = fixture();
     let record = PublicEnrollment::decode(&bytes).unwrap();

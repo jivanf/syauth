@@ -1,0 +1,64 @@
+# S-022 pending desktop enrollment
+
+## Scope and assets
+
+`vault_pending` prepares an inactive root-only directory containing the canonical
+public host offer, selected phone address and approved systemd-encrypted host TLS
+identity. It publishes a readiness marker last. It does not grant enrollment
+consent, change a service, save a vault key, or communicate with a phone.
+
+Assets are the original host-selected binding, certificate and labels, the
+encrypted transport identity, and an honest incomplete/ready distinction. Local
+unprivileged callers and malformed disk contents are in scope. Root/kernel and
+the existing trusted systemd encryption binary are outside this boundary; DEV-006
+already records the root/offline host-secret extraction limitation.
+
+The privileged caller must obtain the account digest and UID correctly, load the
+current bond from trusted storage, resolve the correct BlueZ phone address, reject
+an already active enrollment, and obtain subsequent two-sided consent. A supplied
+`Bond` is checked for confirmed status and consistent identity, but the library
+does not independently prove where its caller obtained that value.
+
+## STRIDE and abuse paths
+
+| Boundary | Spoofing/tampering | Repudiation/disclosure | DoS/elevation |
+|---|---|---|---|
+| Request | Confirmed bond identity, shared canonical encoder | Labels remain public metadata; no consent inferred | Root-only; invalid fields fail |
+| Identity | OS randomness and local Ed25519 generation | Private key handed directly to approved encryption helper | No plaintext file/backend fallback |
+| Directory | Root-owned non-writable ancestors, exclusive creation | 0700 directory, 0600 files; no contents in errors | Existing state preserved; partial state inactive |
+| Reload | No symlinks/hardlinks, private root files, bounded JSON and offer | No Debug implementation or private-key output | Version/schema/marker rejection |
+| Activation | Not implemented by this API | No claim of enrollment or biometric success | No runtime service consumes pending files |
+
+Relay, replay, MitM and rogue bonding: this performs no radio or pairing action;
+existing bonded identity is only a prerequisite, not consent to new TLS pins.
+PAM misconfiguration and denial-of-unlock: no PAM changes or removal of recovery.
+Phone theft: no key on the phone is created by this API, and no biometric gate is
+removed. Root extraction remains the approved DEV-006 risk, not newly mitigated.
+Presence tracking: no advertising changes; root-only labels are personal metadata.
+Timing side channels: comparisons concern public metadata, not secret authenticators;
+key handling remains in AWS-LC/systemd. The new directory permits denial of setup
+after a failed preparation, intentionally requiring explicit recovery rather than
+silently replacing identities.
+
+## Tests and open integration obligations
+
+`tests/vault_pending.rs` covers non-root rejection without side effects, actual
+root/systemd preparation in disposable `/run` directories, reopen, duplicate
+rejection, file modes, absent readiness, malformed/oversized bundle, revoked bond
+and writable ancestry rejection. Concurrent root preparations also verify one
+winner whose original offer survives reopening. The shared offer validator checks the independent
+Android fixture, every truncation point and trailing bytes. Existing private-file
+loader tests exercise its no-symlink/hardlink and ownership restrictions.
+
+Stressors include concurrent callers, interruption before/after every fsync,
+disk exhaustion, missing host encryption secret, revoked/changed bond, wrong
+account/UID, swapped address roles, malicious paths, malformed bundle, credential
+corruption and attempted overwrite. Interruption fault injection and
+full command integration are not claimed by the current tests. Owner: S-022.
+They remain required before the real enrollment entry point is offered. Durable
+readiness means preparation finished, never that human confirmation happened.
+
+Known residual risks: privileged caller correctness and root compromise, the
+approved host-secret backend limitation, public-export metadata disclosure, and
+filesystem/device durability outside successful fsync guarantees. No additional
+risk acceptance or SPEC weakening is inferred from this implementation.

@@ -163,6 +163,25 @@ pub fn encode_host_offer(
     Ok(bytes)
 }
 
+/// Validate a complete canonical host offer without creating keys or authorizing enrollment.
+pub fn validate_host_offer(bytes: &[u8]) -> Result<(), InvalidVaultRecord> {
+    if bytes.len() > MAX_RECORD_BYTES {
+        return Err(InvalidVaultRecord);
+    }
+    let mut reader = Reader(bytes);
+    if reader.text()? != "SYVOFR01" {
+        return Err(InvalidVaultRecord);
+    }
+    let binding = reader.field()?;
+    let phone = reader.field()?;
+    reader.field()?; // Certificate size only; native TLS validates its contents.
+    validate_identity(binding, phone, reader.text()?, reader.text()?, reader.text()?, reader.text()?)?;
+    if !reader.0.is_empty() {
+        return Err(InvalidVaultRecord);
+    }
+    Ok(())
+}
+
 struct Reader<'a>(&'a [u8]);
 impl<'a> Reader<'a> {
     fn take(&mut self, count: usize) -> Result<&'a [u8], InvalidVaultRecord> {
