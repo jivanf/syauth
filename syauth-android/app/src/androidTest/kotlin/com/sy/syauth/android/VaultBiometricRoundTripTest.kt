@@ -2,11 +2,18 @@
 package com.sy.syauth.android
 
 import androidx.fragment.app.FragmentActivity
+import android.content.ContextWrapper
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.sy.syauth.android.vault.VaultBiometricOperation
 import com.sy.syauth.android.vault.VaultKeyStore
+import com.sy.syauth.android.vault.VaultEnrollment
+import com.sy.syauth.android.vault.VaultEnrollmentInstaller
+import com.sy.syauth.android.bond.BondRecord
+import com.sy.syauth.android.bond.BondStore
+import java.io.File
+import uniffi.syauth_mobile.VaultIdentity
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.AEADBadTagException
@@ -28,10 +35,24 @@ class VaultBiometricRoundTripTest {
         val alias = "syauth.vault.test.${UUID.randomUUID()}"
         val keys = VaultKeyStore()
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val binding = "synthetic-account/host/enrollment".toByteArray()
+        val binding = "SYVBND01".toByteArray() + byteArrayOf(0, 0, 3, -24) + ByteArray(96) { 1 }
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(base.noBackupFilesDir, "biometric-$alias").apply { check(mkdir()) }
+        val context = object : ContextWrapper(base) {
+            override fun getFilesDir() = File(root, "files").apply { mkdirs() }
+            override fun getNoBackupFilesDir() = File(root, "no-backup").apply { mkdirs() }
+        }
+        val tlsAlias = alias.replace("syauth.vault.", "syauth.tls.")
         val plaintext = ByteArray(32) { it.toByte() }
         try {
-            keys.create(alias)
+            val peer = "AA:BB:CC:DD:EE:FF"
+            val phoneIdentity = ByteArray(32) { 7 }
+            BondStore(context.filesDir).save(BondRecord(peer, "test", ByteArray(32) { 2 }, "test", phoneIdentity))
+            VaultIdentity().use { identity ->
+                val certificate = identity.certificate()
+                val enrollment = VaultEnrollment(binding, phoneIdentity, certificate, certificate, peer, alias, "test", "test")
+                VaultEnrollmentInstaller(context).installConfirmed(enrollment, identity.takePrivateKey())
+            }
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 lateinit var activity: FragmentActivity
                 scenario.onActivity { activity = it }
@@ -57,6 +78,11 @@ class VaultBiometricRoundTripTest {
         } finally {
             plaintext.fill(0)
             store.deleteEntry(alias)
+            store.deleteEntry(tlsAlias)
+            for (directory in listOf(context.filesDir, context.noBackupFilesDir)) {
+                directory.listFiles()?.forEach { it.delete() }; directory.delete()
+            }
+            root.delete()
         }
     }
 

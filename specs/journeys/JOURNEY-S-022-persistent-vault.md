@@ -88,6 +88,23 @@ All gates remain open until implementation and actual verification.
 
 ## Implementation
 
+Android confirmed storage commit: `VaultEnrollmentInstaller.kt`, with native
+certificate/key validation in `VaultEnrollment` and non-overwrite preflights in
+the public-record and TLS stores. October 26 verification: 160 host tests passed;
+the Pixel installer/storage instrumentation passed two tests using isolated
+synthetic bonds and disposable hardware aliases. The first device regression
+proved that an existing TLS file caused premature vault-key creation; moving the
+TLS preflight ahead of key creation made the same test pass without altering the
+existing file. The biometric roundtrip test now uses the installer and canonical
+binding; its hardware approval result must be recorded separately after execution.
+The installer-backed four-fingerprint test subsequently passed on the Pixel:
+encryption/decryption and rejection of wrong binding/modified ciphertext all
+used a hardware key created through the new installer. Test-only keys and files
+were removed in teardown. No real vault enrollment was created.
+Threat model: `specs/threat/THREAT-2026-10-26-enrollment-commit.md`.
+`make lint` still reaches and fails the three recorded dependency-maintenance
+advisories after Clippy/formatting pass. No ignores or fallback removals were added.
+
 Local TLS identity creation: `crates/syauth-core/src/vault_identity.rs` and
 `crates/syauth-mobile/src/vault_identity.rs`. Freshness, single-use and concurrent
 handoff tests accompany a real mutually authenticated hybrid TLS test using

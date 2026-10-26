@@ -23,6 +23,11 @@ class VaultEnrollment(
     private val phoneCert = phoneCertificate.also { require(it.size in 1..MAX_CERT_BYTES) }.copyOf()
     fun matchesBond(peerId: String, phoneIdentity: ByteArray): Boolean =
         this.peerId == peerId && java.security.MessageDigest.isEqual(identity, phoneIdentity)
+    /** Validate certificate/key compatibility without networking; consumes and wipes key. */
+    fun validateIdentity(privateKey: ByteArray) {
+        try { uniffi.syauth_mobile.VaultSession(hostCert, phoneCert, privateKey).use { it.cancel() } }
+        finally { privateKey.fill(0) }
+    }
     /** Consumes and wipes the decrypted TLS identity, including native-constructor failures. */
     fun openSession(privateKey: ByteArray, opening: ByteArray, valueLimit: Int): uniffi.syauth_mobile.VaultBleSession = try {
         uniffi.syauth_mobile.VaultBleSession(hostCert, phoneCert, privateKey, opening, valueLimit.toUInt())

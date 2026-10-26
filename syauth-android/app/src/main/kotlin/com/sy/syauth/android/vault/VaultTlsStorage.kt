@@ -15,17 +15,22 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** TLS identity only. Supply Context.noBackupFilesDir, never a vault key or password. */
 class VaultTlsStorage(private val directory: File) {
+    /** Check for any prior identity before another enrollment component creates keys. */
+    fun requireAbsent(alias: String, enrollment: ByteArray) = synchronized(lock) {
+        validate(alias, enrollment)
+        val file = file(alias)
+        check(!keys().containsAlias(alias) && listOf("", ".new", ".bak").none { File(file.baseFile.path + it).exists() }) {
+            "TLS identity exists; explicit recovery required"
+        }
+    }
     /** Fresh enrollment only; consumes and wipes the input even when persistence fails. */
     fun save(alias: String, enrollment: ByteArray, privateKey: ByteArray) {
         try {
             synchronized(lock) {
-                validate(alias, enrollment)
                 require(privateKey.size in 1..MAX_KEY_BYTES)
+                requireAbsent(alias, enrollment)
                 val file = file(alias)
                 val keys = keys()
-                check(!keys.containsAlias(alias) && listOf("", ".new", ".bak").none { File(file.baseFile.path + it).exists() }) {
-                    "TLS identity exists; explicit recovery required"
-                }
                 val key = create(alias)
                 try {
                     val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key); bind(this, alias, enrollment) }

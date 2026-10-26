@@ -15,6 +15,17 @@ class VaultEnrollmentStoreTest {
     @get:Rule val directory = TemporaryFolder()
     private val peer = "AA:BB:CC:DD:EE:FF"
     private val identity = ByteArray(32) { 7 }
+    @Test fun preflightRejectsPartialRecordsWithoutWriting() {
+        val store = VaultEnrollmentStore(directory.root)
+        store.requireAbsent()
+        for (suffix in listOf("", ".new", ".bak")) {
+            val file = java.io.File(directory.root, "vault-enrollment.bin$suffix")
+            file.writeBytes(byteArrayOf(7))
+            assertThrows(IllegalStateException::class.java) { store.requireAbsent() }
+            assertArrayEquals(byteArrayOf(7), file.readBytes())
+            assertTrue(file.delete())
+        }
+    }
     private fun enrollment() = VaultEnrollment("SYVBND01".toByteArray() + byteArrayOf(0, 0, 3, -24) + ByteArray(96) { 1 },
         identity, byteArrayOf(1), byteArrayOf(2), peer, "syauth.vault.test", "host", "account")
     @Test fun reloadsConfirmedPublicRecordAndRefusesReplacement() {

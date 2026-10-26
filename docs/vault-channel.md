@@ -379,8 +379,9 @@ After restart, the system service was active with a root-owned 0755 binary,
 registration. The service unit and PAM configuration were unchanged. No vault
 enrollment/credential flags were enabled. The previous binary is retained at
 `/usr/local/libexec/syauth-rollback.Ug2i8cPA/syauth-presenced` for rollback.
-Authentication with this newly deployed verifier still requires a live check;
-startup evidence alone does not establish successful phone authentication.
+Subsequent PAM tests with this deployed verifier returned successful authentication
+and the daemon recorded `outcome=ok`. This verifies the existing PAM channel, not
+the still-unprovisioned persistent vault channel.
 
 Local TLS identity generation now uses rcgen/AWS-LC Ed25519 with rcgen's zeroize
 feature and wiping owners. The mobile `VaultIdentity` handle exposes its public
@@ -388,6 +389,22 @@ certificate and allows a single private-key transfer for encrypted storage.
 It does not save an identity, enroll a peer, or authorize a vault operation.
 The recipient must wipe the returned array; generated FFI/JVM copies are not
 claimed to be universally erased. See the October 26 identity threat review.
+
+`VaultEnrollmentInstaller.installConfirmed` now assembles the phone-side storage
+commit. Its caller must first obtain explicit confirmation of authenticated pins
+and the complete binding; invoking the method is not consent. It checks the current
+bond, rejects existing or partial metadata/TLS storage, validates the certificate
+and private key through native TLS, creates the hardware vault key, encrypts and
+reopens the TLS identity, checks the bond again, then writes public metadata last.
+Every supplied private-key buffer is wiped, including rejected inputs. Partial
+failures can leave orphaned keys/ciphertext requiring explicit recovery; they do
+not silently replace existing state or activate an enrollment without metadata.
+The current runtime still revalidates the bond before releasing responses.
+
+Host tests and isolated Pixel tests cover absent/changed bonds, invalid identity,
+existing TLS-file preservation, valid commit/reload, duplicate rejection and key
+buffer wiping. The user-facing confirmation exchange, root provisioning, durable
+revocation and live Bitwarden acceptance are not supplied by this installer API.
 
 ## References
 

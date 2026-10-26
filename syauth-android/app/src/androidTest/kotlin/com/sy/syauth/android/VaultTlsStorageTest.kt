@@ -4,6 +4,7 @@ package com.sy.syauth.android
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.sy.syauth.android.vault.VaultTlsStorage
+import com.sy.syauth.android.vault.VaultEnrollment
 import java.io.File
 import java.security.KeyStore
 import java.util.UUID
@@ -24,9 +25,17 @@ class VaultTlsStorageTest {
         val identity = VaultIdentity()
         val certificate = identity.certificate()
         val source = try { identity.takePrivateKey() } finally { identity.close() }
+        val enrollment = VaultEnrollment("SYVBND01".toByteArray() + byteArrayOf(0, 0, 3, -24) + ByteArray(96) { 1 },
+            ByteArray(32) { 7 }, certificate, certificate, "AA:BB:CC:DD:EE:FF", "syauth.vault.test", "test", "test")
         val store = VaultTlsStorage(directory)
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         try {
+            val valid = source.copyOf()
+            enrollment.validateIdentity(valid)
+            assertTrue(valid.all { it == 0.toByte() })
+            val invalid = ByteArray(48) { 1 }
+            assertThrows(Exception::class.java) { enrollment.validateIdentity(invalid) }
+            assertTrue(invalid.all { it == 0.toByte() })
             val input = source.copyOf()
             store.save(alias, aad, input)
             assertTrue(input.all { it == 0.toByte() })
