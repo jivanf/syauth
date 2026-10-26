@@ -168,6 +168,30 @@ and systemd host encryption key must be root-only. No usable TPM is confirmed on
 the original host, so host-bound encryption does not resist root compromise or
 theft of both encrypted credential and host encryption key.
 
+The optional template is
+`crates/syauth-presenced/dist/syauth-vault.conf`. It assumes the root-owned base
+service and the confirmed directory shown above; review any local ExecStart
+customizations before using it. Do not install it until the confirmed files and
+phone enrollment are valid and the verifier includes `VaultSocket::prepare_directory`.
+The template adds a separate systemd-managed `/run/syauth-vault` directory while
+retaining `/run/syauth` at 0700. Both start private; the verifier validates and
+changes only the vault directory to 0755. Individual UID-owned sockets remain
+0600, with peer UID and account checks. Do not broaden the PAM directory mode.
+An ExecStartPre chmod does not work: systemd resets modes before the main process.
+
+For an already confirmed setup, the intended installation path is
+`/etc/systemd/system/syauth-presenced.service.d/50-vault.conf`, owned by root.
+Review it with `systemctl cat syauth-presenced` and validate the composed unit
+before daemon-reload/restart. A missing or invalid encrypted credential can make
+systemd refuse the entire service before the daemon starts; preserve the existing
+password/PAM recovery path. To roll back this optional integration, remove only
+that drop-in, reload systemd and restart the base verifier. Keep confirmed keys
+and metadata for inspection; do not delete or regenerate them as a retry strategy.
+
+The template and actual credential/keyring/socket primitives were tested using
+disposable services, including two fresh starts. The installed daemon and machine
+reboot still require acceptance testing; this template is not yet deployed.
+
 Only the desktop TLS identity belongs here, never a master password, raw vault
 key or phone hardware key. Fresh phone biometric approval remains mandatory.
 Provisioning, service deployment and actual boot restoration are not yet verified;

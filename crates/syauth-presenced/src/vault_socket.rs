@@ -1,6 +1,6 @@
 //! S-022 owned socket registration, separate from the root-only PAM socket.
 use std::{
-    os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
+    os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 use tokio::net::UnixListener;
@@ -23,6 +23,19 @@ impl Drop for SocketRegistration {
     }
 }
 impl VaultSocket {
+    /// Make only the dedicated root-owned vault directory traversable; never use for PAM.
+    /// Systemd creates it privately and removes it on service stop to clear stale sockets.
+    pub fn prepare_directory(path: &Path) -> std::io::Result<()> {
+        if !nix::unistd::geteuid().is_root() {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        crate::vault_enrollment::check_ancestors(&path.join("socket")).map_err(|_| std::io::ErrorKind::PermissionDenied)?;
+        let directory = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(path)?;
+        directory.set_permissions(std::fs::Permissions::from_mode(0o755))
+    }
     fn assign_owner(&self, uid: u32) -> std::io::Result<()> {
         if uid == u32::MAX {
             return Err(std::io::ErrorKind::InvalidInput.into());
@@ -78,6 +91,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vault.sock");
         assert!(VaultSocket::bind(&path, nix::unistd::geteuid().as_raw()).is_err());
+        assert!(VaultSocket::prepare_directory(dir.path()).is_err());
         assert!(!path.exists());
     }
     #[tokio::test]

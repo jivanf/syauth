@@ -114,6 +114,124 @@ fn publication_requires_compared_record_and_refuses_existing_destination() {
 }
 
 #[test]
+#[ignore = "requires authorized root systemd services; disposable identity and private keyrings"]
+fn systemd_restores_identity_in_fresh_private_keyrings() {
+    use std::{os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
+    use syauth_core::KeyStore;
+    use syauth_presenced::vault_enrollment::EnrollmentMetadata;
+    assert!(nix::unistd::geteuid().is_root());
+    if let Some(path) = std::env::var_os("SYAUTH_TEST_ENROLLMENT") {
+        let metadata = EnrollmentMetadata::load(&PathBuf::from(path)).unwrap();
+        let keys = syauth_core::secrets::KernelKeyring::open().unwrap();
+        assert!(keys.get(&metadata.host_key_id()).unwrap().is_none());
+        let credentials = PathBuf::from(std::env::var_os("CREDENTIALS_DIRECTORY").unwrap());
+        assert!(metadata.restore_tls_credential(&credentials.join("syauth-vault-host")).is_ok());
+        assert!(metadata.prepare_tls(&keys).is_ok());
+        use std::os::unix::fs::MetadataExt;
+        let pam = PathBuf::from(std::env::var_os("SYAUTH_TEST_PAM").unwrap());
+        let vault = PathBuf::from(std::env::var_os("SYAUTH_TEST_VAULT").unwrap());
+        assert_eq!(std::fs::metadata(&pam).unwrap().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(&vault).unwrap().mode() & 0o777, 0o700);
+        syauth_presenced::vault_socket::VaultSocket::prepare_directory(&vault).unwrap();
+        assert_eq!(std::fs::metadata(&vault).unwrap().mode() & 0o777, 0o755);
+        assert_eq!(std::fs::metadata(&pam).unwrap().mode() & 0o777, 0o700);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let path = vault.join("1000.sock");
+            let _socket = syauth_presenced::vault_socket::VaultSocket::bind(&path, 1000).unwrap();
+            assert_eq!(std::fs::metadata(&path).unwrap().uid(), 1000);
+            assert_eq!(std::fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+            for (uid, allowed) in [("1000", true), ("65534", false)] {
+                let status = Command::new("/usr/bin/setpriv")
+                    .args(["--reuid", uid, "--regid", uid, "--clear-groups", "/usr/bin/test", "-w"])
+                    .arg(&path)
+                    .status()
+                    .unwrap();
+                assert_eq!(status.success(), allowed);
+            }
+        });
+        return;
+    }
+    let parent = tempfile::tempdir_in("/run").unwrap();
+    std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let pending_path = parent.path().join("pending");
+    let offer = PendingEnrollment::create(&pending_path, request(&bond())).unwrap();
+    let pending = PendingEnrollment::load(&pending_path).unwrap();
+    let (certificate, _) = syauth_core::vault_identity::generate().unwrap();
+    let response = phone_response(&offer, certificate.as_ref());
+    let fingerprint = pending.review_response(&response, &bond()).unwrap().confirmation_fingerprint();
+    let confirmed = parent.path().join("confirmed");
+    pending.publish_confirmed(&response, &bond(), &confirmed, &fingerprint).unwrap();
+    let runner = parent.path().join("test-runner");
+    let unit_file = parent.path().join("syauth-vault-template.service");
+    std::fs::write(
+        &unit_file,
+        format!(
+            "{}\n{}",
+            include_str!("../dist/syauth-presenced.service"),
+            include_str!("../dist/syauth-vault.conf")
+        ),
+    )
+    .unwrap();
+    let verified = Command::new("/usr/bin/systemd-analyze")
+        .args(["verify", "--man=no", "--generators=no"])
+        .arg(&unit_file)
+        .output()
+        .unwrap();
+    assert!(
+        verified.status.success(),
+        "unit validation failed: {}",
+        String::from_utf8_lossy(&verified.stderr)
+    );
+    std::fs::copy(std::env::current_exe().unwrap(), &runner).unwrap();
+    std::fs::set_permissions(&runner, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for _ in 0..2 {
+        let unit = format!("syauth-vault-test-{}", uuid::Uuid::new_v4());
+        let pam = format!("{unit}-pam");
+        let vault = format!("{unit}-vault");
+        let result = Command::new("/usr/bin/systemd-run")
+            .args(["--quiet", "--wait", "--pipe", "--collect"])
+            .arg(format!("--unit={unit}"))
+            .arg(format!("--property=RuntimeDirectory={pam} {vault}"))
+            .args(["-p", "RuntimeDirectoryMode=0700"])
+            .arg(format!("--setenv=SYAUTH_TEST_PAM=/run/{pam}"))
+            .arg(format!("--setenv=SYAUTH_TEST_VAULT=/run/{vault}"))
+            .args([
+                "-p",
+                "KeyringMode=private",
+                "-p",
+                "NoNewPrivileges=yes",
+                "-p",
+                "ProtectSystem=strict",
+                "-p",
+                "ProtectHome=yes",
+                "-p",
+                "PrivateTmp=yes",
+                "-p",
+                "RuntimeMaxSec=15",
+            ])
+            .arg(format!(
+                "--property=LoadCredentialEncrypted=syauth-vault-host:{}",
+                confirmed.join("syauth-vault-host.cred").display()
+            ))
+            .arg(format!(
+                "--setenv=SYAUTH_TEST_ENROLLMENT={}",
+                confirmed.join("enrollment.json").display()
+            ))
+            .arg(&runner)
+            .args(["--ignored", "--exact", "systemd_restores_identity_in_fresh_private_keyrings"])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "sandboxed identity restoration failed: {} {}",
+            String::from_utf8_lossy(&result.stderr),
+            String::from_utf8_lossy(&result.stdout)
+        );
+    }
+}
+
+#[test]
 #[ignore = "requires authorized root systemd host encryption; disposable /run directory only"]
 fn root_preparation_survives_reopen_and_refuses_overwrite() {
     use std::os::unix::fs::MetadataExt;

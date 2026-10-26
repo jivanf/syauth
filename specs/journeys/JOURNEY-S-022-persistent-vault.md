@@ -6,6 +6,21 @@
 
 ## 1. Journey
 
+### Systemd identity restoration and separate socket directory
+
+Added an optional encrypted-credential drop-in and a root integration test using
+two fresh sandboxed systemd services. The real Rust loader restored the same
+disposable TLS identity into each fresh private keyring and validated the TLS
+configuration. A failing live test showed that an `ExecStartPre` chmod is reset
+by systemd before the main process. `VaultSocket::prepare_directory` therefore
+validates and adjusts only the separate vault directory during daemon startup.
+PAM stays 0700; vault directory becomes 0755; the enrolled socket stays UID-owned
+0600. Actual dropped-UID probes validate accessibility, and the combined unit
+template passes `systemd-analyze verify`. No installed service was changed.
+Workspace gates: 596 tests passed, zero failed, 18 gated skips; all seven root
+pending/systemd tests passed separately. Clippy/formatting pass; `make lint`
+continues to fail only the three documented dependency maintenance advisories.
+
 ### Explicit desktop confirmation and publication
 
 `confirm-vault-enrollment` requires a terminal and a bounded exact comparison

@@ -115,3 +115,32 @@ Known residual risks: privileged caller correctness and root compromise, the
 approved host-secret backend limitation, public-export metadata disclosure, and
 filesystem/device durability outside successful fsync guarantees. No additional
 risk acceptance or SPEC weakening is inferred from this implementation.
+
+## Service credential and socket-directory deployment
+
+The optional `dist/syauth-vault.conf` drop-in retains the base unit's private PAM
+runtime directory, adds a distinct vault runtime directory, selects a private
+session keyring and loads only the approved encrypted TLS credential. It must not
+be installed before confirmed enrollment. Systemd removes its runtime directories
+on stop, preventing stale sockets from being carried across service restarts.
+
+A live disposable-service test demonstrated that changing the vault directory
+mode in `ExecStartPre` is insufficient: systemd reapplies `RuntimeDirectoryMode`
+before the main process, and the main process observed 0700 rather than 0755.
+The verifier now validates the dedicated directory's root-owned non-writable
+ancestor chain, opens it without following a symlink, and changes its mode through
+that directory descriptor during validated vault startup. It never creates or
+changes the PAM directory. Socket mode remains 0600 and ownership is the enrolled
+UID; IPC also retains its existing UID/account checks. Root compromise remains
+out of scope, including root replacement of directories between checks.
+
+The opt-in root test restores a disposable real TLS identity through actual
+`LoadCredentialEncrypted` into two fresh `KeyringMode=private` services under
+`ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes` and `NoNewPrivileges`.
+Each begins without the identity in its keyring, restores it through the real
+loader, and builds the mandatory TLS policy from that keyring. It checks both
+directory modes and the real socket's UID/mode; dropped-privilege probes confirm
+the enrolled UID can write to the socket and UID 65534 cannot. The composed unit
+template passes `systemd-analyze verify`. This does not prove the installed
+daemon, BLE traffic, reboot, phone consent or a vault unlock. No live unit is
+changed by this test; its temporary files and runtime directories are removed.

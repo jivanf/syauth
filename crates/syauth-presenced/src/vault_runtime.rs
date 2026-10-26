@@ -52,6 +52,7 @@ impl PreparedVault {
             self.metadata.enrollment,
         )
         .map_err(|_| EnrollmentError)?;
+        VaultSocket::prepare_directory(std::path::Path::new("/run/syauth-vault")).map_err(|_| EnrollmentError)?;
         let socket = VaultSocket::bind(
             &PathBuf::from(format!("/run/syauth-vault/{}.sock", self.metadata.uid)),
             self.metadata.uid,
