@@ -1004,6 +1004,7 @@ private fun PairedHomeBody(
     onRepairTapped: () -> Unit,
     onRevokeTapped: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     Text(text = "Paired with", style = MaterialTheme.typography.bodyMedium)
     Text(text = bondRecord.hostName, style = MaterialTheme.typography.headlineSmall)
     Spacer(modifier = Modifier.height(16.dp))
@@ -1018,6 +1019,9 @@ private fun PairedHomeBody(
         modifier = Modifier.semantics { testTag = HOME_BLUETOOTH_STATUS_TAG },
     )
     Spacer(modifier = Modifier.height(24.dp))
+    Button(onClick = {
+        context.startActivity(android.content.Intent(context, com.sy.syauth.android.vault.VaultEnrollmentActivity::class.java))
+    }) { Text("Set up vault unlock") }
     androidx.compose.foundation.layout.Row(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

@@ -180,12 +180,26 @@ transfer data with personal display labels, saved mode 0600 beside the protected
 bundle. No encrypted identity is exported in that file. An export failure retains
 the pending directory rather than replacing it on retry.
 
-Preparation is not yet a complete setup workflow: the phone import/confirmation
-screen and desktop activation command remain required. A separate October 26
+Preparation is not yet a complete setup workflow: the desktop activation command
+and live confirmation checks remain required. A separate October 26
 host check successfully exercised the real paired Pixel/BlueZ selection using a
 disposable synthetic account binding; its private pending files were removed
 after verifying their modes. The phone was not enrolled by that check. Do not treat
 successful preparation as proof of phone enrollment or restart-persistent unlock.
+
+On the phone, **Set up vault unlock** opens an explicit setup screen. Import the
+computer's public `offer.bin`, export the phone record, and inspect that record
+on the computer against the original protected offer. Compare every group of the
+full SHA-256 fingerprint on both screens before checking the comparison box and
+confirming. The app never asks for a Bitwarden password. A file import, a successful
+export or matching account labels alone does not establish consent.
+
+Closing or recreating setup discards the in-memory draft; repeat the exchange
+with the new phone record if that happens. Do not use a previously exported record
+after discarding its draft. A commit failure can leave inactive storage and needs
+explicit recovery inspection, not repeated blind retries. The phone's success
+message means its enrollment was saved, not that desktop activation or vault
+unlock succeeded. Live UI-driven installation remains to be verified.
 
 Host verification on October 23 used disposable synthetic text, not an identity
 or vault key. `systemd-creds encrypt --with-key=host --name=syauth-vault-test`

@@ -6,6 +6,29 @@
 
 ## 1. Journey
 
+### Explicit phone enrollment screen
+
+`VaultEnrollmentActivity.kt` and `VaultEnrollmentSession.kt` connect the paired
+home screen to bounded document import, one owned native draft, public-only export,
+full fingerprint display and a separate comparison/confirmation action. The
+activity is non-exported and does not serialize drafts into Android saved state.
+Activity destruction closes the draft. Only the existing validated installer can
+commit; error messages distinguish incomplete setup from successful vault unlock.
+
+All 173 Android host tests passed without skips, including three session/reader
+tests using actual native drafts. Debug app and instrumentation APKs built. Live
+screen and installation evidence must be recorded separately; desktop activation,
+actual vault enrollment and restart/recovery gates remain open.
+
+Installed the debug APK on the connected Pixel with `adb install -r` successfully;
+no uninstall or data clear was used. APK SHA-256:
+`5bb2cc4732c933ba7886c4a6c077f0111f57275d4cb03f4cd5a45cf3e0aeac40`.
+Launching syauth restored its service (`isForeground=true`, `startRequested=true`).
+The screen inspection showed Android keyguard, so the user was asked to unlock
+the phone before visual checking; no fingerprint authorization request was started.
+Clippy/formatting passed; the documented dependency maintenance advisories remain
+the failing overall lint gate.
+
 ### Explicit desktop preparation command
 
 `crates/syauth-cli/src/vault_prepare.rs` exposes `prepare-vault-enrollment` without
