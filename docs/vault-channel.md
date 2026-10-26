@@ -599,7 +599,21 @@ Both are root-owned mode 0755. The prior verifier and CLI are retained in
 BlueZ accepted GATT registration, and `/run/syauth` remained root-owned 0700 with
 a root-owned 0600 PAM socket. No vault flags, credential drop-in or PAM settings
 were enabled/changed. This startup check does not replace a live approval test
-or establish persistent vault unlock; confirmed phone enrollment remains absent.
+or establish persistent vault unlock; confirmed phone enrollment was absent at
+that deployment checkpoint.
+
+Subsequently, the user compared the full real enrollment fingerprint and
+confirmed saving it on the phone. The phone displayed its enrollment-saved
+message and desktop interactive confirmation exited successfully. Confirmed
+metadata and encrypted identity were published under `/var/lib/syauth/vault-confirmed`
+(root-owned 0700 directory, 0600 files). The reviewed optional template was
+installed as `syauth-presenced.service.d/50-vault.conf` and the service restarted.
+Its log reported `vault listener started`; `/run/syauth` remained root-owned
+0700, `/run/syauth-vault` was root-owned 0755, and `1000.sock` was UID-1000-owned
+0600. This establishes real enrollment and startup, not a successful vault
+exchange or reboot-persistent Bitwarden unlock. Remove only this optional
+drop-in and reload/restart the base service to roll back activation; retain the
+confirmed enrollment and keys for deliberate recovery.
 
 Local TLS identity generation now uses rcgen/AWS-LC Ed25519 with rcgen's zeroize
 feature and wiping owners. The mobile `VaultIdentity` handle exposes its public
