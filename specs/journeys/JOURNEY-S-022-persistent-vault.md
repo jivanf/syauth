@@ -6,6 +6,22 @@
 
 ## 1. Journey
 
+### Public host-offer parser
+
+`VaultEnrollmentOffer.kt` accepts the explicitly documented SYVOFR01 public
+proposal without a phone certificate/private key. `VaultEnrollmentOfferTest.kt`
+pins an independently encoded resource fixture, malformed/truncated/bounded
+input rejection and no-write rejection of absent/different bonds or existing
+enrollment. The actual native path creates a draft only after those checks,
+copies its public inputs and still writes no enrollment. Host offer generation,
+explicit UI import/export and the two-sided confirmation/commit remain open.
+
+October 26 verification: all 170 Android host tests passed without failures or
+skips, including the real native offer-to-draft test. Debug app and instrumentation
+APKs built; neither was installed during this step. `make lint` passed clippy and
+formatting and still fails on the three documented maintenance advisories. No
+phone prompt, real enrollment or service change was performed.
+
 ### Verifier conversion of phone public records
 
 `EnrollmentMetadata::from_phone_record` in the verifier maps the strict shared

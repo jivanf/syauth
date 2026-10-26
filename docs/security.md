@@ -1,5 +1,10 @@
 # Security model
 
+A public host enrollment offer is untrusted input, not an approval. Android checks
+its bounds and current bond before creating a memory-only draft, but the complete
+record still requires independent two-sided confirmation against the pending host
+state. See [the offer import review](../specs/threat/THREAT-2026-10-26-enrollment-offer.md).
+
 Public vault-enrollment inspection is read-only and is not authorization. Compare
 the complete record fingerprint on independently trusted phone and desktop
 displays; an attacker can replace both a record and a digest sent alongside it.

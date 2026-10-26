@@ -28,6 +28,31 @@ is not a runtime transport or enrollment mechanism. Runtime remains BLE-only.
 
 ## Cryptographic contract
 
+### Public host offer format
+
+The proposed file exchange uses `SYVOFR01`, encoded as a two-byte big-endian
+ASCII length followed by that eight-byte magic; then three four-byte big-endian
+length-prefixed byte fields (canonical binding, confirmed phone signing identity,
+host TLS certificate); then four two-byte length-prefixed printable-ASCII strings
+(desktop Bluetooth address, phone vault-key alias, host label, account label).
+Bounds and validation match the final `SYVENR01` record; the phone certificate is
+absent because the phone generates its identity locally. No private key is part
+of either file. A host offer is not an enrollment and must not activate runtime.
+
+The phone must import only on explicit user action, check the current bond, create
+a memory-only draft, export the complete public record and show its full digest.
+The desktop must compare the returned fields against its original pending offer
+and host key before showing the complete digest for explicit confirmation on both
+devices. Replacing a transported offer and hash together must not establish trust.
+This format contract does not claim the UI or host provisioning is implemented.
+
+Android `VaultEnrollmentOffer.decode` now implements this bounded, canonical
+parser. `createDraft` requires the offer to match the existing phone bond and
+refuses existing/partial public enrollment before generating a local TLS identity.
+It does not install anything. Malformed DER is still rejected by native TLS at
+the installer boundary. The host offer writer, file-picker/export UI and final
+pending-host comparison/commit remain required; this is not a usable setup flow.
+
 The verifier's `vault_enrollment::EnrollmentMetadata::load` reads only a bounded
 public JSON record from an absolute path with non-writable root-owned directory
 ancestors. It rejects symlinks, non-regular files, hardlinks, non-root ownership,
