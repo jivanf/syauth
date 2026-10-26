@@ -74,7 +74,7 @@ identity or fall back to a plaintext on-disk key.
 from the optional daemon startup path; deployment and actual boot verification
 remain open. The startup path has the same DEV-006 approval and threat boundary.
 
-`crates/syauth-presenced/src/vault_credential.rs` adds root-only in-memory
+Commit `4975c79`, `crates/syauth-presenced/src/vault_credential.rs`, adds root-only in-memory
 preparation through the approved systemd host backend. It validates Ed25519 PKCS#8
 and uses a fixed credential name, stdin-only key transfer and a cleared child
 environment. This is part of the same approved deviation, not a TPM substitute
