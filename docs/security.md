@@ -1,5 +1,10 @@
 # Security model
 
+Host TLS credential preparation uses the explicitly approved systemd host-key
+backend, with the private identity passed through stdin and no plaintext file.
+It does not provide TPM protection or resist root/offline extraction of the host
+secret. See [the preparation review](../specs/threat/THREAT-2026-10-26-host-credential-preparation.md).
+
 A public host enrollment offer is untrusted input, not an approval. Android checks
 its bounds and current bond before creating a memory-only draft, but the complete
 record still requires independent two-sided confirmation against the pending host

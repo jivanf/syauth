@@ -6,6 +6,27 @@
 
 ## 1. Journey
 
+### Approved host credential preparation
+
+`crates/syauth-presenced/src/vault_credential.rs` consumes a bounded Ed25519
+PKCS#8 identity and calls actual systemd host encryption through pipes, under
+root, with a cleared environment and opaque failure. It returns encrypted bytes
+without writing a credential file or modifying the running service. The child
+exit has a five-second deadline and its guard kills/reaps unfinished processes.
+The source carries the existing DEV-006 marker; no new storage approval is inferred.
+
+`tests/vault_credential.rs` tests input bounds and non-root rejection. Its opt-in
+root test was explicitly run with the existing systemd host secret and a disposable
+generated identity: round-trip bytes matched, wrong credential name was rejected,
+and malformed/non-Ed25519 input was rejected. No key bytes were printed or written
+to a temporary file. This does not verify durable credential provisioning, real
+enrollment, service boot restoration or biometric vault unlock.
+
+October 26 gates: full workspace suite passed 591 tests with 10 opt-in/gated skips;
+the new ignored root systemd test was separately run and passed. Clippy and
+formatting passed. The documented three dependency maintenance advisories still
+fail `make lint`; no suppression or dependency-policy change was introduced.
+
 ### Shared host-offer encoding
 
 `encode_host_offer` in `crates/syauth-core/src/vault_enrollment.rs` emits the

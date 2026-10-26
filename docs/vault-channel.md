@@ -138,6 +138,16 @@ Provisioning, service deployment and actual boot restoration are not yet verifie
 the loader tests use synthetic identities and substitute the storage boundary.
 See [DEV-006](known-gaps.md) for the approval and closure conditions.
 
+`vault_credential::encrypt_host_identity` now prepares the encrypted credential
+in memory using `/usr/bin/systemd-creds encrypt --with-key=host` and the fixed
+credential name `syauth-vault-host`. It requires root and a bounded Ed25519 PKCS#8
+identity; the private input uses stdin, not arguments or a plaintext file. The
+child environment is cleared, diagnostics are suppressed, its exit deadline is
+five seconds, and unfinished children are killed/reaped. The returned bytes are
+encrypted, but the provisioning caller must still save them root-only and bind
+them to the confirmed enrollment. No live credential has been provisioned by
+adding this helper. The existing root/offline-host-key limitation is unchanged.
+
 Host verification on October 23 used disposable synthetic text, not an identity
 or vault key. `systemd-creds encrypt --with-key=host --name=syauth-vault-test`
 fed two successive transient root services with `LoadCredentialEncrypted=` and

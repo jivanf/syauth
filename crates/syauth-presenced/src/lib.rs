@@ -16,6 +16,7 @@ pub mod rpc;
 pub mod runtime;
 pub mod server;
 pub mod vault_authorization;
+pub mod vault_credential;
 pub mod vault_enrollment;
 pub mod vault_ipc;
 pub mod vault_runtime;
