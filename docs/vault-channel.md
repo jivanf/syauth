@@ -364,6 +364,20 @@ service startup, not authenticated vault enrollment or a live vault exchange.
 Bitwarden desktop settings and acceptance steps will be performed manually by
 the user with guidance; vault operations remain restricted to Bitwarden MCP.
 
+A subsequent live PAM request completed successfully over Bluetooth, with the
+verifier reporting `outcome=ok` and pamtester reporting successful authentication.
+An earlier request failed on a stale notification writer (`Broken pipe`); the
+daemon rebuilt GATT, and the phone resubscribed before the successful retry.
+No password was entered into either failed request's fallback. This verifies the
+existing PAM path after the app update, not the separate persistent vault path.
+
+Local TLS identity generation now uses rcgen/AWS-LC Ed25519 with rcgen's zeroize
+feature and wiping owners. The mobile `VaultIdentity` handle exposes its public
+certificate and allows a single private-key transfer for encrypted storage.
+It does not save an identity, enroll a peer, or authorize a vault operation.
+The recipient must wipe the returned array; generated FFI/JVM copies are not
+claimed to be universally erased. See the October 26 identity threat review.
+
 ## References
 
 - https://docs.rs/rustls/0.23.46/rustls/crypto/aws_lc_rs/kx_group/static.X25519MLKEM768.html

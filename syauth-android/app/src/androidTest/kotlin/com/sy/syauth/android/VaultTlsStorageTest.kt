@@ -10,8 +10,10 @@ import java.util.UUID
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.syauth_mobile.VaultIdentity
+import uniffi.syauth_mobile.VaultSession
 
-/** Disposable TLS-shaped bytes only; no real enrollment or vault is accessed. */
+/** Disposable native TLS identity only; no real enrollment or vault is accessed. */
 @RunWith(AndroidJUnit4::class)
 class VaultTlsStorageTest {
     @Test fun persistsCiphertextRejectsTamperingAndNeverReplacesIdentity() {
@@ -19,7 +21,9 @@ class VaultTlsStorageTest {
         val alias = "syauth.tls.test.${UUID.randomUUID()}"
         val directory = File(context.noBackupFilesDir, alias).apply { mkdir() }
         val aad = "synthetic-enrollment".toByteArray()
-        val source = ByteArray(48) { (it + 1).toByte() }
+        val identity = VaultIdentity()
+        val certificate = identity.certificate()
+        val source = try { identity.takePrivateKey() } finally { identity.close() }
         val store = VaultTlsStorage(directory)
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         try {
@@ -32,6 +36,11 @@ class VaultTlsStorageTest {
             assertEquals(android.security.keystore.KeyProperties.SECURITY_LEVEL_STRONGBOX, info.securityLevel)
             assertFalse(info.isUserAuthenticationRequired)
             VaultTlsStorage(directory).withIdentity(alias, aad) { recovered -> assertArrayEquals(source, recovered) }
+            store.withIdentity(alias, aad) { recovered ->
+                VaultSession(certificate, certificate, recovered.copyOf()).use { session ->
+                    assertFalse(session.isReady())
+                }
+            }
             var observed: ByteArray? = null
             assertThrows(IllegalStateException::class.java) {
                 store.withIdentity(alias, aad) { recovered -> observed = recovered; error("synthetic consumer failure") }

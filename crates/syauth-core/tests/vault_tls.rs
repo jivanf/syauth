@@ -13,6 +13,26 @@ fn configurations() -> (rustls::ClientConfig, rustls::ServerConfig) {
 }
 
 #[test]
+fn generated_identities_complete_mutual_hybrid_handshake() {
+    let (host, host_key) = syauth_core::vault_identity::generate().unwrap();
+    let (phone, phone_key) = syauth_core::vault_identity::generate().unwrap();
+    let client = client_config(
+        roots(&host),
+        vec![phone.clone()],
+        PrivatePkcs8KeyDer::from(phone_key.to_vec()).into(),
+    )
+    .unwrap();
+    let server = server_config(roots(&phone), vec![host], PrivatePkcs8KeyDer::from(host_key.to_vec()).into()).unwrap();
+    let mut client = rustls::ClientConnection::new(Arc::new(client), "syauth-vault.invalid".try_into().unwrap())
+        .unwrap()
+        .into();
+    let mut server = rustls::ServerConnection::new(Arc::new(server)).unwrap().into();
+    handshake(&mut client, &mut server).unwrap();
+    syauth_core::vault_tls::require_authenticated_channel(&client).unwrap();
+    syauth_core::vault_tls::require_authenticated_channel(&server).unwrap();
+}
+
+#[test]
 fn server_configuration_rejects_empty_enrollment_roots() {
     let (certificates, key) = identity("host.invalid");
     assert!(server_config(rustls::RootCertStore::empty(), certificates, key).is_err());

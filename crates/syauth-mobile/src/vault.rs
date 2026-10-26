@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 
 const MAX_IDENTITY_BYTES: usize = 4096;
 /// Fixed service name within explicitly pinned host certificates, never DNS.
-pub const VAULT_SERVER_NAME: &str = "syauth-vault.invalid";
+pub const VAULT_SERVER_NAME: &str = syauth_core::vault_identity::SERVER_NAME;
 
 pub(crate) fn failure() -> MobileError {
     MobileError::VerifyFailed {

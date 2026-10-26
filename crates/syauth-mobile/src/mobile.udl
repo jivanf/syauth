@@ -107,6 +107,15 @@ dictionary VaultRequest {
   bytes payload;
 };
 
+// Transport-only identity. Caller must encrypt and wipe the one-use key result.
+interface VaultIdentity {
+  [Throws=MobileError]
+  constructor();
+  bytes certificate();
+  [Throws=MobileError]
+  bytes take_private_key();
+};
+
 // S-022 production BLE packet boundary, including fixed transaction deadline.
 interface VaultBleSession {
   [Throws=MobileError]

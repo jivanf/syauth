@@ -88,6 +88,25 @@ All gates remain open until implementation and actual verification.
 
 ## Implementation
 
+Local TLS identity creation: `crates/syauth-core/src/vault_identity.rs` and
+`crates/syauth-mobile/src/vault_identity.rs`. Freshness, single-use and concurrent
+handoff tests accompany a real mutually authenticated hybrid TLS test using
+generated identities. Android `VaultTlsStorageTest` exercises a disposable native
+identity through encrypted StrongBox storage and reconstructs a native session.
+This does not close explicit enrollment, live vault exchange or recovery gates.
+Threat review: `specs/threat/THREAT-2026-10-26-vault-identity.md`.
+
+October 26 identity verification: `make test` passed 573 tests (nine gated
+skips); all 158 Android host tests passed, including four native TLS tests.
+All four Android native ABIs and Kotlin bindings were rebuilt together. The
+Pixel 7a received both APKs via `adb install -r`, preserving app data.
+`VaultTlsStorageTest` passed with the generated disposable identity, StrongBox
+storage, reopened native session, tampering/wrong-AAD rejection and cleanup.
+App APK SHA-256: `df5f30b95eb3adc92ea24515b3dff76feb9a221d82ed01a7e463d929d89ae65a`.
+Clippy and formatting passed; `make lint` still fails the three recorded
+RUSTSEC-2026-0370/0371/0372 maintenance advisories. No advisory was suppressed.
+FFI review: `specs/audits/FFI-2026-10-26-vault-identity.md`.
+
 Protocol: `docs/vault-channel.md`. Shared policy: `crates/syauth-core/src/vault_tls.rs`.
 Tests: `crates/syauth-core/tests/vault_tls.rs`.
 Android native session: `crates/syauth-mobile/src/vault.rs`,
