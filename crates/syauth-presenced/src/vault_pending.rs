@@ -58,6 +58,23 @@ pub struct PendingEnrollment {
 }
 
 impl PendingEnrollment {
+    /// Review against protected original bytes and the current bond; never grants consent.
+    pub fn review_response<'a>(
+        &self,
+        bytes: &'a [u8],
+        bond: &syauth_core::Bond,
+    ) -> Result<syauth_core::vault_enrollment::PublicEnrollment<'a>, EnrollmentError> {
+        self.validate()?;
+        let record = syauth_core::vault_enrollment::PublicEnrollment::decode(bytes).map_err(|_| EnrollmentError)?;
+        if !record.matches_host_offer(&self.offer)
+            || record.phone_identity != bond.pubkey
+            || bond.status != syauth_core::BondStatus::Bonded
+            || bond.peer_id != syauth_core::peer_id_from_pubkey(&bond.pubkey)
+        {
+            return Err(EnrollmentError);
+        }
+        Ok(record)
+    }
     /// Prepare a fresh exclusive directory, returning only the public transfer offer.
     /// Partial failures retain inactive state; callers must not silently replace it.
     // SPEC-DEVIATION: §3.2 D6 — DEV-006 encrypted pending host identity — see docs/known-gaps.md

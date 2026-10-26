@@ -188,8 +188,11 @@ after verifying their modes. The phone was not enrolled by that check. Do not tr
 successful preparation as proof of phone enrollment or restart-persistent unlock.
 
 On the phone, **Set up vault unlock** opens an explicit setup screen. Import the
-computer's public `offer.bin`, export the phone record, and inspect that record
-on the computer against the original protected offer. Compare every group of the
+computer's public `offer.bin`, export the phone record, and use the root-only
+`syauth review-vault-enrollment RESPONSE --pending PENDING --peer PEER` command on
+the computer (with `--bonds-file` if not using the default). This checks the
+protected original offer and current confirmed bond before printing anything.
+It is read-only and does not establish consent. Compare every group of the
 full SHA-256 fingerprint on both screens before checking the comparison box and
 confirming. The app never asks for a Bitwarden password. A file import, a successful
 export or matching account labels alone does not establish consent.
@@ -199,7 +202,11 @@ with the new phone record if that happens. Do not use a previously exported reco
 after discarding its draft. A commit failure can leave inactive storage and needs
 explicit recovery inspection, not repeated blind retries. The phone's success
 message means its enrollment was saved, not that desktop activation or vault
-unlock succeeded. Live UI-driven installation remains to be verified.
+unlock succeeded. On October 26, the actual Pixel import/export and protected
+desktop review matched full fingerprints using a disposable account binding.
+The confirmation button remained disabled without comparison; cancelling returned
+to the paired home screen and left no enrollment metadata. Test files were removed.
+Live UI-driven installation remains to be verified.
 
 Host verification on October 23 used disposable synthetic text, not an identity
 or vault key. `systemd-creds encrypt --with-key=host --name=syauth-vault-test`

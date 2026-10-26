@@ -6,6 +6,32 @@
 
 ## 1. Journey
 
+### Protected response review and live phone exchange
+
+`PendingEnrollment::review_response` checks the returned original bytes against
+the root-protected host offer and current confirmed signing identity.
+`syauth review-vault-enrollment` uses protected pending/bond storage and displays
+the complete fingerprint only after validation. It never writes enrollment or
+grants consent. Tests initially failed on the missing method; five root pending
+tests and a real-command root test passed afterward. Changed binding is rejected
+without output, revoked bond is rejected, and original pending bytes are unchanged.
+
+On October 26, verified the installed phone home button and setup screen through
+the actual Android UI. Prepared a disposable account offer with the real paired
+Pixel, transferred only its public offer, imported it in the document picker,
+and exported the phone record through CreateDocument. The comparison checkbox
+was disabled before export and the confirm button remained disabled afterward
+while the checkbox was unchecked. Root-protected review of the exported response
+matched the phone's full fingerprint:
+`57e581493bb2739cf7f83d8b1045cb8709ea073e27f6bfcbe874ac4d8fbae29a`.
+
+Cancelled without checking comparison or confirming; the paired home screen
+returned and `no_backup/vault-enrollment.bin` was absent. Removed the exact
+disposable phone exports, local transfer files and root pending directory.
+No fingerprint authorization, hardware-key installation, real vault operation
+or service activation occurred. Actual confirmed enrollment and restart/recovery
+remain open; this evidence proves the uncommitted exchange only.
+
 ### Explicit phone enrollment screen
 
 `VaultEnrollmentActivity.kt` and `VaultEnrollmentSession.kt` connect the paired

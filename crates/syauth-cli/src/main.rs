@@ -45,6 +45,16 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Cmd {
+    /// Review a phone response against root-protected pending state and the current bond.
+    ReviewVaultEnrollment {
+        path: std::path::PathBuf,
+        #[arg(long)]
+        pending: std::path::PathBuf,
+        #[arg(long, default_value = "/var/lib/syauth/bonds.toml")]
+        bonds_file: std::path::PathBuf,
+        #[arg(long)]
+        peer: String,
+    },
     /// Prepare an inactive phone-vault enrollment; never activates or confirms it.
     PrepareVaultEnrollment(syauth_cli::vault_prepare::PrepareOpts),
     /// Inspect a public phone enrollment record without installing or authorizing it.
@@ -110,6 +120,12 @@ fn main() -> ExitCode {
 
 async fn dispatch(cli: Cli) -> Result<()> {
     match cli.cmd {
+        Cmd::ReviewVaultEnrollment {
+            path,
+            pending,
+            bonds_file,
+            peer,
+        } => syauth_cli::vault_enrollment::review_pending(&path, &pending, &bonds_file, &peer, &mut io::stdout().lock()),
         Cmd::PrepareVaultEnrollment(opts) => syauth_cli::vault_prepare::run(&opts).await,
         Cmd::InspectVaultEnrollment { path, offer } => {
             syauth_cli::vault_enrollment::inspect(&path, offer.as_deref(), &mut io::stdout().lock())

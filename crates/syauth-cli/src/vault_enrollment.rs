@@ -18,6 +18,19 @@ pub fn inspect(path: &Path, original_offer: Option<&Path>, output: &mut dyn Writ
             return Err(anyhow!("public enrollment does not match original host offer"));
         }
     }
+    display(&record, output)
+}
+
+/// Review against root-protected pending state and current bond before displaying anything.
+pub fn review_pending(path: &Path, pending: &Path, bonds_file: &Path, peer: &str, output: &mut dyn Write) -> Result<()> {
+    let pending = syauth_presenced::vault_pending::PendingEnrollment::load(pending)?;
+    let bond = syauth_presenced::vault_pending::load_confirmed_bond(bonds_file, peer)?;
+    let bytes = read_record(path).map_err(|_| anyhow!("invalid or inaccessible public enrollment"))?;
+    let record = pending.review_response(&bytes, &bond)?;
+    display(&record, output)
+}
+
+fn display(record: &PublicEnrollment<'_>, output: &mut dyn Write) -> Result<()> {
     writeln!(
         output,
         "Inspection only: no enrollment changes made. Compare the complete fingerprint on the phone."

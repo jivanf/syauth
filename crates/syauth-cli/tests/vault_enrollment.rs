@@ -2,6 +2,80 @@
 use assert_cmd::Command;
 
 #[test]
+#[ignore = "requires authorized root systemd encryption; disposable CLI response review"]
+fn review_command_uses_protected_offer_before_printing_fingerprint() {
+    use std::os::unix::fs::PermissionsExt;
+    use syauth_presenced::vault_pending::{HostRequest, PendingEnrollment};
+    assert!(nix::unistd::geteuid().is_root());
+    let parent = tempfile::tempdir_in("/run").unwrap();
+    std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let bond = syauth_core::Bond {
+        peer_id: syauth_core::peer_id_from_pubkey(&[7; 32]),
+        pubkey: [7; 32],
+        name: "test phone".into(),
+        created_at: time::OffsetDateTime::UNIX_EPOCH,
+        status: syauth_core::BondStatus::Bonded,
+    };
+    let mut store = syauth_core::BondStore::empty();
+    store.add(bond.clone()).unwrap();
+    let bonds = parent.path().join("bonds.toml");
+    store.save(&bonds).unwrap();
+    let pending = parent.path().join("pending");
+    let offer = PendingEnrollment::create(
+        &pending,
+        HostRequest {
+            uid: 1000,
+            account: [3; 32],
+            bond: &bond,
+            phone_address: [1; 6],
+            desktop_address: "AA:BB:CC:DD:EE:FF",
+            host_name: "test host",
+            account_name: "test account",
+        },
+    )
+    .unwrap();
+    let mut end = 10;
+    for _ in 0..3 {
+        end += 4 + u32::from_be_bytes(offer[end..end + 4].try_into().unwrap()) as usize;
+    }
+    let (certificate, _) = syauth_core::vault_identity::generate().unwrap();
+    let mut response = [
+        b"\0\x08SYVENR01".as_slice(),
+        &offer[10..end],
+        &(certificate.len() as u32).to_be_bytes(),
+        certificate.as_ref(),
+        &offer[end..],
+    ]
+    .concat();
+    let file = parent.path().join("response.bin");
+    for valid in [true, false] {
+        if !valid {
+            response[26] ^= 1;
+        }
+        std::fs::write(&file, &response).unwrap();
+        let result = Command::cargo_bin("syauth")
+            .unwrap()
+            .arg("review-vault-enrollment")
+            .arg(&file)
+            .arg("--pending")
+            .arg(&pending)
+            .arg("--bonds-file")
+            .arg(&bonds)
+            .arg("--peer")
+            .arg(&bond.peer_id)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.success(), valid);
+        if valid {
+            assert!(String::from_utf8_lossy(&result.stdout).contains("SHA-256:"));
+        } else {
+            assert!(result.stdout.is_empty());
+        }
+    }
+    assert_eq!(PendingEnrollment::load(&pending).unwrap().offer(), offer);
+}
+
+#[test]
 fn preparation_requires_root_and_never_writes_for_an_ordinary_user() {
     if nix::unistd::geteuid().is_root() {
         return;

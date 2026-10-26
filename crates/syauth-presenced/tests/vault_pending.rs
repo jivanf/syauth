@@ -23,6 +23,42 @@ fn request(bond: &syauth_core::Bond) -> HostRequest<'_> {
     }
 }
 
+fn phone_response(offer: &[u8], certificate: &[u8]) -> Vec<u8> {
+    let mut end = 10;
+    for _ in 0..3 {
+        let length = u32::from_be_bytes(offer[end..end + 4].try_into().unwrap()) as usize;
+        end += 4 + length;
+    }
+    [
+        b"\0\x08SYVENR01".as_slice(),
+        &offer[10..end],
+        &(certificate.len() as u32).to_be_bytes(),
+        certificate,
+        &offer[end..],
+    ]
+    .concat()
+}
+
+#[test]
+#[ignore = "requires authorized root systemd encryption; disposable response validation"]
+fn response_review_binds_original_offer_and_current_confirmed_phone() {
+    assert!(nix::unistd::geteuid().is_root());
+    let parent = tempfile::tempdir_in("/run").unwrap();
+    let path = parent.path().join("pending");
+    let offer = PendingEnrollment::create(&path, request(&bond())).unwrap();
+    let pending = PendingEnrollment::load(&path).unwrap();
+    let (certificate, _) = syauth_core::vault_identity::generate().unwrap();
+    let response = phone_response(&offer, certificate.as_ref());
+    assert!(pending.review_response(&response, &bond()).is_ok());
+    let mut changed = response.clone();
+    changed[26] ^= 1;
+    assert!(pending.review_response(&changed, &bond()).is_err());
+    let mut revoked = bond();
+    revoked.status = syauth_core::BondStatus::Revoked { reason: "test".into() };
+    assert!(pending.review_response(&response, &revoked).is_err());
+    assert_eq!(PendingEnrollment::load(&path).unwrap().offer(), offer);
+}
+
 #[test]
 fn ordinary_user_cannot_create_pending_state() {
     if nix::unistd::geteuid().is_root() {

@@ -54,7 +54,11 @@ IO completion. Cancellation does not claim to interrupt every provider or hardwa
 call. An already explicitly confirmed commit may finish during activity teardown;
 this is not revocation. No success is reported until the installer returns.
 
-Live import/export/comparison, interruption and successful UI-driven installation
-remain S-022 acceptance obligations. Other apps cannot directly start the activity,
+Actual Pixel import/export and protected desktop review were exercised with a
+disposable account binding; full fingerprints matched, confirmation stayed disabled
+without the comparison checkbox, and cancellation left no enrollment metadata.
+No comparison checkbox or commit button was activated in this test. Interruption
+and successful UI-driven installation remain S-022 acceptance obligations.
+Other apps cannot directly start the activity,
 but OS/root/app compromise and a user knowingly confirming mismatched displays
 are not solved here. No additional biometric bypass or fallback is introduced.

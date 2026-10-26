@@ -32,6 +32,14 @@ BlueZ command test with the paired Pixel and synthetic account binding succeeded
 it neither enrolled the phone nor activated the verifier. The full
 confirmation/activation flow remains an S-022 obligation.
 
+Response review now compares canonical original bytes with the protected pending
+offer and verifies the current confirmed bond before any display. The CLI loads
+both from protected bounded files rather than accepting an exported offer as its
+authority. Real-command tests reject altered binding without stdout and preserve
+pending state. Review does not parse/validate private key custody, install a peer,
+or replace explicit human consent; activation must still verify certificate/key
+consistency and the encrypted credential before publishing active state.
+
 ## STRIDE and abuse paths
 
 | Boundary | Spoofing/tampering | Repudiation/disclosure | DoS/elevation |
