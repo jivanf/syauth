@@ -371,6 +371,17 @@ daemon rebuilt GATT, and the phone resubscribed before the successful retry.
 No password was entered into either failed request's fallback. This verifies the
 existing PAM path after the app update, not the separate persistent vault path.
 
+The verifier was subsequently rebuilt in release mode from source `42b2920`
+and installed at `/usr/local/libexec/syauth-presenced`. Its SHA-256 is
+`a1b3d2b07ed4388d630d88e1dc1dee98d707250a64095ecb8a9fe3e62cacdd92`.
+After restart, the system service was active with a root-owned 0755 binary,
+0700 PAM runtime directory and 0600 root-owned socket; BlueZ accepted its GATT
+registration. The service unit and PAM configuration were unchanged. No vault
+enrollment/credential flags were enabled. The previous binary is retained at
+`/usr/local/libexec/syauth-rollback.Ug2i8cPA/syauth-presenced` for rollback.
+Authentication with this newly deployed verifier still requires a live check;
+startup evidence alone does not establish successful phone authentication.
+
 Local TLS identity generation now uses rcgen/AWS-LC Ed25519 with rcgen's zeroize
 feature and wiping owners. The mobile `VaultIdentity` handle exposes its public
 certificate and allows a single private-key transfer for encrypted storage.
