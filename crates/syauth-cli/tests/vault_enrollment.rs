@@ -2,6 +2,43 @@
 use assert_cmd::Command;
 
 #[test]
+fn original_offer_mismatch_is_rejected_before_any_display() {
+    let decode = |hex: &str| -> Vec<u8> {
+        hex.trim()
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect()
+    };
+    let record = tempfile::NamedTempFile::new().unwrap();
+    let offer = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        record.path(),
+        decode(include_str!("../../syauth-core/testdata/vault-enrollment.hex")),
+    )
+    .unwrap();
+    let mut bytes = decode(include_str!("../../../syauth-android/app/src/test/resources/vault-offer.hex"));
+    for matches in [true, false] {
+        if !matches {
+            bytes[26] ^= 1;
+        }
+        std::fs::write(offer.path(), &bytes).unwrap();
+        let result = Command::cargo_bin("syauth")
+            .unwrap()
+            .arg("inspect-vault-enrollment")
+            .arg(record.path())
+            .arg("--offer")
+            .arg(offer.path())
+            .output()
+            .unwrap();
+        assert_eq!(result.status.success(), matches);
+        if !matches {
+            assert!(result.stdout.is_empty());
+        }
+    }
+}
+
+#[test]
 fn inspection_matches_android_vector_and_does_not_change_the_record() {
     let hex = include_str!("../../syauth-core/testdata/vault-enrollment.hex").trim();
     let bytes: Vec<u8> = (0..hex.len())

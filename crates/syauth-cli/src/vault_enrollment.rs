@@ -9,9 +9,15 @@ use std::{
 use syauth_core::vault_enrollment::{MAX_RECORD_BYTES, PublicEnrollment};
 
 /// Print bounded public labels and the full confirmation digest, without installing.
-pub fn inspect(path: &Path, output: &mut dyn Write) -> Result<()> {
+pub fn inspect(path: &Path, original_offer: Option<&Path>, output: &mut dyn Write) -> Result<()> {
     let bytes = read_record(path).map_err(|_| anyhow!("invalid or inaccessible public enrollment"))?;
     let record = PublicEnrollment::decode(&bytes).map_err(|_| anyhow!("invalid or inaccessible public enrollment"))?;
+    if let Some(path) = original_offer {
+        let offer = read_record(path).map_err(|_| anyhow!("invalid or inaccessible public offer"))?;
+        if !record.matches_host_offer(&offer) {
+            return Err(anyhow!("public enrollment does not match original host offer"));
+        }
+    }
     writeln!(
         output,
         "Inspection only: no enrollment changes made. Compare the complete fingerprint on the phone."

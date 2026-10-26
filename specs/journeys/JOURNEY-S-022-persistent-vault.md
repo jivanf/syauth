@@ -6,6 +6,23 @@
 
 ## 1. Journey
 
+### Compare returned enrollment with original offer
+
+The shared reader's `matches_host_offer` and CLI `inspect-vault-enrollment --offer`
+require all host-selected bytes to match before displaying the response. Only the
+phone TLS certificate is new; the final confirmation fingerprint still covers it.
+Core tests exercise every single-byte offer mutation, length changes and a changed
+phone certificate. A real-file CLI test exercises acceptance and silent rejection
+of an altered offer. Both tests first failed on the missing API/CLI option.
+Trusted pending-offer storage, host identity provisioning and explicit user
+confirmation remain mandatory and are not implemented by this comparison.
+
+October 26 verification: full workspace suite passed 586 tests with 9 gated skips;
+the seven focused reader tests also passed after extending the changed-phone-pin
+case. Clippy and formatting passed; the documented dependency maintenance
+advisories remain the failing lint gate. No deployed binary, phone state or vault
+material changed. The CLI is read-only and cannot itself commit enrollment.
+
 ### Public host-offer parser
 
 `VaultEnrollmentOffer.kt` accepts the explicitly documented SYVOFR01 public

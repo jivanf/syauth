@@ -6,6 +6,28 @@ fn incomplete_record_is_rejected() {
     assert!(PublicEnrollment::decode(b"\0\x08SYVENR01").is_err());
 }
 
+#[test]
+fn returned_record_must_preserve_every_original_offer_byte() {
+    let bytes = fixture();
+    let record = PublicEnrollment::decode(&bytes).unwrap();
+    let offer = hex::decode(include_str!("../../../syauth-android/app/src/test/resources/vault-offer.hex").trim()).unwrap();
+    assert!(record.matches_host_offer(&offer));
+    for index in 0..offer.len() {
+        let mut changed = offer.clone();
+        changed[index] ^= 1;
+        assert!(!record.matches_host_offer(&changed), "changed byte {index}");
+    }
+    assert!(!record.matches_host_offer(&offer[..offer.len() - 1]));
+    let mut added = offer.clone();
+    added.push(0);
+    assert!(!record.matches_host_offer(&added));
+    let mut changed_phone = bytes.clone();
+    changed_phone.splice(163..168, [0, 0, 0, 2, 9, 9]);
+    let returned = PublicEnrollment::decode(&changed_phone).unwrap();
+    assert!(returned.matches_host_offer(&offer));
+    assert_ne!(returned.confirmation_fingerprint(), record.confirmation_fingerprint());
+}
+
 fn fixture() -> Vec<u8> {
     let mut bytes = b"\0\x08SYVENR01".to_vec();
     for field in [

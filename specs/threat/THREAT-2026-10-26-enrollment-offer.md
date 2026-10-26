@@ -48,3 +48,16 @@ No new residual risk is accepted. Bond races are rechecked by the installer and
 runtime; the offer check alone is not atomic with later setup. Keystore policy,
 private-key storage and biometric authorization are unchanged. Successful tests
 of this API do not prove a user completed enrollment or restart-persistent unlock.
+
+## Returned-record comparison
+
+`PublicEnrollment::matches_host_offer` compares the original validated record
+against the saved offer without allocation or reserialization. It removes only
+the phone-certificate field and requires every remaining byte, including lengths
+and labels, to match. The CLI's optional `--offer` performs this check before any
+display and uses its existing bounded, nonblocking regular-file reader for both
+files. Tests mutate each offer byte, truncate/append input and change the phone
+certificate independently. The latter must preserve offer equality but change
+the final fingerprint. The built-CLI test rejects mismatches with empty stdout.
+This mitigates accidental/malicious changes relative to the supplied original,
+not substitution of both files, compromised pending storage or absent user consent.

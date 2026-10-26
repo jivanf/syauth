@@ -376,6 +376,18 @@ The desktop can inspect that same public record without enrolling it:
 cargo run -p syauth-cli -- inspect-vault-enrollment /path/to/public-enrollment.bin
 ```
 
+When inspecting a response to a saved original offer, require an exact match:
+
+```sh
+cargo run -p syauth-cli -- inspect-vault-enrollment /path/to/public-enrollment.bin --offer /path/to/original-host-offer.bin
+```
+
+With `--offer`, every original field must match byte-for-byte before any labels
+or digest are printed. Only the newly added phone TLS certificate is excluded
+from the offer comparison; it is included in the final confirmation fingerprint.
+The saved offer must itself come from trusted pending host state. This read-only
+comparison does not validate certificate DER or establish human consent.
+
 This source-built command displays printable host/account labels, the desktop
 Bluetooth address as seen by the phone, and the complete SHA-256 fingerprint.
 It does not print certificates, create keys, write configuration, or change the

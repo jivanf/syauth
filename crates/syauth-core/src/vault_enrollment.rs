@@ -60,6 +60,28 @@ impl<'a> PublicEnrollment<'a> {
         Sha256::digest(self.bytes).into()
     }
 
+    /// Compare the original validated record with the saved public host offer.
+    /// Only the phone certificate may be added; equality is not user consent.
+    pub fn matches_host_offer(&self, offer: &[u8]) -> bool {
+        const HEADER: &[u8] = b"\0\x08SYVOFR01";
+        let mut reader = Reader(self.bytes);
+        let prefix = (|| -> Result<usize, InvalidVaultRecord> {
+            reader.text()?;
+            for _ in 0..3 {
+                reader.field()?;
+            }
+            let prefix = self.bytes.len() - reader.0.len();
+            reader.field()?;
+            Ok(prefix)
+        })();
+        let Ok(prefix) = prefix else {
+            return false;
+        };
+        offer.starts_with(HEADER)
+            && offer.get(HEADER.len()..prefix) == self.bytes.get(HEADER.len()..prefix)
+            && offer.get(prefix..) == Some(reader.0)
+    }
+
     fn validate(&self) -> Result<(), InvalidVaultRecord> {
         if self.binding.len() != BINDING_BYTES
             || !self.binding.starts_with(b"SYVBND01")
