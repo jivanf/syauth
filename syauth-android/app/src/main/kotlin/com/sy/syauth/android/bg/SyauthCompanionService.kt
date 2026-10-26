@@ -207,13 +207,25 @@ public fun interface GattClientFactory {
  */
 public class PersistentManagedClient(
     private val client: PersistentGattClient,
+    private val vaultFactory: () -> com.sy.syauth.android.vault.VaultCoordinator? = { null },
 ) : ManagedClient {
-    override fun start() {
+    private var vault: com.sy.syauth.android.vault.VaultCoordinator? = null
+    @Synchronized override fun start() {
+        try {
+            if (vault == null) {
+                vault = vaultFactory()
+                vault?.let { client.attachVaultListener(it) }
+            }
+        } catch (_: Exception) {
+            runCatching { vault?.close() }
+            vault = null
+            Log.w(SYAUTH_BG_LOG_TAG, "Vault channel unavailable; PAM channel unchanged")
+        }
         client.start()
     }
 
-    override fun stop() {
-        client.stop()
+    @Synchronized override fun stop() {
+        try { vault?.close() } finally { vault = null; client.stop() }
     }
 }
 
@@ -375,7 +387,9 @@ public class SyauthCompanionService : Service() {
                 },
             )
             PersistentGattClientRegistry.put(bond.peerId, client)
-            PersistentManagedClient(client)
+            PersistentManagedClient(client) {
+                com.sy.syauth.android.vault.VaultRuntime.create(appContext, bond.peerId, client::writeVaultPackets)
+            }
         }
         Log.i(
             SYAUTH_BG_LOG_TAG,

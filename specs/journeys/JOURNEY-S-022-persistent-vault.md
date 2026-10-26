@@ -350,6 +350,22 @@ Implementation commit: `73dbea4`. No deployed service or phone app was changed.
 
 ## Android coordinator source work — October 23, 2026
 
+### Android runtime attachment
+
+`VaultRuntime.kt` connects persisted public enrollment, confirmed phone identity,
+the approved TLS storage and the existing fingerprint UI. `PersistentManagedClient`
+owns coordinator lifetime; both startup factories (activity and resurrected
+service) use the runtime. No metadata means no vault coordinator; no TLS key means
+session failure, not automatic replacement. `VaultCoordinator` now rechecks current
+enrollment before receiving, prompting and responding.
+
+`VaultRuntimeTest` exercises missing/corrupt metadata, peer mismatch, phone identity
+replacement and bond removal using actual temporary files. `VaultManagedClientTest`
+checks repeated starts, stop closure and restart creation. The real native-TLS
+fixture includes revocation while approval is pending and asserts no response is
+queued afterward. These are host tests, not deployed runtime or BLE acceptance.
+No keys/enrollment were provisioned on the actual phone by this source change.
+
 ### Approved separate TLS identity storage
 
 #### Pixel verification of DEV-007

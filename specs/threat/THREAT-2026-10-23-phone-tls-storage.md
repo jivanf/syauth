@@ -37,7 +37,7 @@ provider; no new comparison of secret key bytes is implemented.
 |---|---|---|---|
 | P1 | High / accepted risk | Compromised running app can decrypt TLS identity without biometrics. User explicitly approved in call_7c875befc1424ef89a99d56e1164649c. TLS identity alone does not remove vault CryptoObject gating. | DEV-007 |
 | P2 | High / mitigated at device-test scope | VaultTlsStorageTest passed on Pixel 7a API 36 with real StrongBox policy, reopen, tampering, wrong AAD, no overwrite and wiping after consumer error. Biometric roundtrip and four vault-key policy checks also passed on the same installed app. Does not prove service wiring. | S-022 |
-| P3 | High / open integration gate | Caller must bind the full enrollment, use noBackupFilesDir and validate native certificate/key matching. Provisioning and service attachment remain absent; documentation-only gate until connected. | S-022 |
+| P3 | High / open integration gate | VaultRuntime now binds the full enrollment, uses noBackupFilesDir and creates the existing validating native TLS session. Both startup paths attach it. Provisioning and live service verification remain open. | S-022 |
 | P4 | Medium / open recovery gate | Metadata/file deletion alone is not revocation. Revoke hardware wrapping key plus trusted enrollment and cancel sessions; live crash/recovery tests remain required. | S-022 |
 
 ## Accepted residual risks

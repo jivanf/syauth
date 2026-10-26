@@ -16,6 +16,7 @@ class VaultCoordinator(
     private val openSession: (ByteArray, Int) -> VaultBleSession,
     private val writePackets: (List<ByteArray>) -> Boolean,
     private val showApproval: (VaultApproval) -> Boolean,
+    private val isEnrollmentCurrent: () -> Boolean = { true },
 ) : VaultGattListener, AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var deadline: Job? = null
@@ -32,6 +33,7 @@ class VaultCoordinator(
     @Synchronized override fun onPacket(packet: ByteArray) {
         if (closed || valueLimit == 0) return
         try {
+            check(isEnrollmentCurrent()) { "Vault enrollment unavailable" }
             require(packet.size in PACKET_HEADER_SIZE..valueLimit)
             val existing = session
             val current = existing ?: openSession(packet, valueLimit).also { fresh ->
@@ -46,6 +48,7 @@ class VaultCoordinator(
                 try {
                     flush(current)
                     check(binding.matches(request.binding)) { "Vault enrollment mismatch" }
+                    check(isEnrollmentCurrent()) { "Vault enrollment unavailable" }
                     check(pending == null) { "Vault approval already pending" }
                     lateinit var approval: VaultApproval
                     approval = VaultApproval(request) { payload -> respond(approval, payload) }
@@ -67,6 +70,7 @@ class VaultCoordinator(
         val current = session ?: return false
         if (pending !== approval || closed) return false
         return try {
+            check(isEnrollmentCurrent()) { "Vault enrollment unavailable" }
             current.respond(payload)
             flush(current)
             true

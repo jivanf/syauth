@@ -334,10 +334,24 @@ records that do not match the currently confirmed phone identity and peer addres
 Corruption fails closed; it never silently enrolls a replacement. The TLS handoff
 consumes and wipes the caller's private-key array on success and failure.
 
-The service does not yet attach this coordinator to a persisted vault enrollment.
-Enrollment provisioning, real phone UI verification, deployment and restart/recovery
-gates remain open. Do not enable persistent vault unlock on the basis of these
-host tests alone.
+Both `MainActivity` and the restarted companion service now create `VaultRuntime`
+through their managed Bluetooth client. The runtime loads the current bond from
+`filesDir` and the public enrollment from `noBackupFilesDir`, requires exact peer
+and phone-public-key matches, and uses `syauth.tls.<vault-alias-suffix>` with the
+complete encoded enrollment as TLS-storage associated data. No enrollment or key
+is generated implicitly. Missing/invalid metadata leaves the vault channel disabled
+while the existing PAM connection continues. A missing TLS key fails when opening
+the TLS session, without a biometric prompt or plaintext response.
+
+The coordinator rereads enrollment state on packet handling, before prompting and
+before sending a response. Removal/replacement causes rejection; stopping the
+managed client closes its coordinator, and restarting creates a new one. These
+checks cannot recall bytes already queued to the radio. A silent file change while
+the user is viewing a prompt is observed on the next request/response or the fixed
+transaction timeout, not via a filesystem watcher.
+
+Enrollment provisioning, deployed runtime verification and restart/recovery gates
+remain open. Host runtime/native-TLS tests do not prove live Bluetooth unlock.
 
 ## References
 

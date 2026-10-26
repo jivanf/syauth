@@ -515,7 +515,9 @@ class MainActivity : FragmentActivity() {
                 },
             )
             PersistentGattClientRegistry.put(bond.peerId, client)
-            PersistentManagedClient(client)
+            PersistentManagedClient(client) {
+                com.sy.syauth.android.vault.VaultRuntime.create(applicationContext, bond.peerId, client::writeVaultPackets)
+            }
         }
         SyauthCompanionService.bondListProvider = BondListProvider { listOf(record) }
     }

@@ -41,7 +41,9 @@ fresh-biometric requirement merely by possessing that transport identity.
 The class checks StrongBox security level and non-exportability, authenticates
 the alias/enrollment as associated data, refuses overwrite and wipes plaintext
 buffers on success/failure. Runtime callers must pass complete enrollment metadata
-and `Context.noBackupFilesDir`. Device verification and service wiring remain open.
+and `Context.noBackupFilesDir`. Device storage verification passed on the Pixel.
+`VaultRuntime` supplies these exact values in both Android startup paths; live
+enrollment and end-to-end service verification remain open.
 
 **Closure:** Remove this storage mode if the TLS private key becomes a hardware
 signing handle with equivalent interaction semantics, or if the user approves

@@ -15,8 +15,9 @@ class VaultCoordinatorNativeTest {
     @Test(timeout = 20000) fun authenticatesBeforeApprovalAndQueuesOneResponse() = exchange(true)
     @Test(timeout = 20000) fun disconnectRejectsLateApproval() = exchange(false)
     @Test(timeout = 20000) fun mismatchedBindingNeverPrompts() = exchange(false, false)
+    @Test(timeout = 20000) fun revokedEnrollmentRejectsPendingApproval() = exchange(false, revoke = true)
 
-    private fun exchange(complete: Boolean, validBinding: Boolean = true) {
+    private fun exchange(complete: Boolean, validBinding: Boolean = true, revoke: Boolean = false) {
         val root = System.getenv("SYAUTH_NATIVE_TEST_ROOT")
         assumeNotNull(root)
         System.setProperty("jna.library.path", File(root!!, "target/debug").absolutePath)
@@ -44,6 +45,7 @@ class VaultCoordinatorNativeTest {
                 val outgoing = LinkedBlockingQueue<List<ByteArray>>()
                 var approval: VaultApproval? = null
                 var responded = false
+                var current = true
                 val enrolled = VaultEnrollment.decode(VaultEnrollment(binding, ByteArray(32) { 7 }, host, phone,
                     "AA:BB:CC:DD:EE:FF", "syauth.vault.test", "host", "account").encode())
                 val invalidKey = ByteArray(32) { 9 }
@@ -64,7 +66,7 @@ class VaultCoordinatorNativeTest {
                         assertFalse(pending.complete(ByteArray(60)))
                     }
                     true
-                })
+                }, isEnrollmentCurrent = { current })
                 coordinator = handler
                 handler.onReady(61)
                 handler.onPacket(opening)
@@ -89,6 +91,12 @@ class VaultCoordinatorNativeTest {
                     require(count in 0..4096)
                     repeat(count) { handler.onPacket(frame()) }
                     if (!complete && approval != null) {
+                        if (revoke) {
+                            current = false
+                            assertFalse(approval!!.complete(ByteArray(60) { 6 }))
+                            assertTrue(outgoing.isEmpty())
+                            return
+                        }
                         handler.onDisconnected()
                         assertTrue(approval!!.cancelled.isCompleted)
                         assertFalse(approval!!.complete(ByteArray(60) { 6 }))

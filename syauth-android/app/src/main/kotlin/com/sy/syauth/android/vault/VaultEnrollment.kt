@@ -11,6 +11,7 @@ class VaultEnrollment(
     val peerId: String, val keyAlias: String, val hostName: String, val accountName: String,
 ) {
     val binding = VaultBinding(binding)
+    val tlsKeyAlias: String get() = "syauth.tls." + keyAlias.removePrefix("syauth.vault.")
     private val bindingBytes = binding.copyOf()
     init {
         require(peerId.matches(Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")) && peerId != "00:00:00:00:00:00")
