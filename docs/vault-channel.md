@@ -297,8 +297,13 @@ the existing `syauth.vault.*` key still does. Callers must use the no-backup
 directory and bind the complete public enrollment as associated data. There is
 no automatic replacement of a missing key or conflicting file. Plaintext input
 and decrypted callback buffers are wiped even when the operation fails.
-This code has validation tests and a device instrumentation test; no current
-hardware execution or deployed service attachment is claimed.
+The updated APK was installed with `adb install -r` on the Pixel 7a (API 36).
+`VaultTlsStorageTest` passed on StrongBox: reopened ciphertext storage, policy
+verification, wrong-associated-data rejection, tampering rejection, no overwrite,
+and wiping after consumer failure. The four-prompt biometric roundtrip also passed,
+as did all four `VaultHardwareCapabilityTest` checks. Only disposable test data was
+used. This is hardware storage evidence, not deployed service attachment or a
+live-Bluetooth Bitwarden unlock.
 
 `make -f tests/vault-host.mk android-vault-host-test` builds the actual host Rust library and runs the
 Kotlin coordinator through native hybrid TLS using a loopback fixture. Supply

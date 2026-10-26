@@ -352,6 +352,26 @@ Implementation commit: `73dbea4`. No deployed service or phone app was changed.
 
 ### Approved separate TLS identity storage
 
+#### Pixel verification of DEV-007
+
+Built and installed app/test APKs from source `6c8250c` with `adb install -r`,
+preserving app data and the existing bond. Device: Pixel 7a, Android API 36.
+
+- App APK SHA-256: `301dbb335883e4f5a4fd0516a9390deebaf48ea730773792a6f8e474cab88647`.
+- Test APK SHA-256: `cd21e1f64d572c64aca24de339319f285e1f02e69ee694976fc836f26f19d1c9`.
+- `VaultTlsStorageTest`: OK (1 test), actual StrongBox encrypted persistence,
+  reopen, key-policy assertions, tampering/wrong-AAD denial and buffer cleanup.
+- `VaultBiometricRoundTripTest`: OK (1 test), four fresh fingerprints authorized
+  by the user's reply to `call_96c1603ce8fb42058e6b13d6e32676d1`; valid encryption
+  and decryption succeeded, altered binding and ciphertext were rejected.
+- `VaultHardwareCapabilityTest`: OK (4 tests), including rejection of vault-key
+  use without biometrics. No real vault material was read or changed.
+
+ADB went offline after the last test. Attempts to reopen MainActivity and return
+to HOME failed with `device offline`; background-service restoration is therefore
+not confirmed. The user was asked to open syauth manually. These tests do not
+close enrollment, live BLE, desktop restart/reboot, Firefox or recovery gates.
+
 User approved non-biometric StrongBox wrapping of the phone TLS identity in
 `call_7c875befc1424ef89a99d56e1164649c`; DEV-007 records the precise boundary.
 `VaultTlsStorage.kt` implements bounded encrypted file persistence, no overwrite,
@@ -359,9 +379,8 @@ alias/enrollment authentication, StrongBox policy checks and transient-buffer
 wiping. `VaultTlsStorageValidationTest` checks rejected inputs and invalid files.
 `VaultTlsStorageTest` is a device test using only disposable synthetic bytes: it
 checks key policy, reopened storage, tampering, wrong enrollment, no overwrite and
-wiping after a failed consumer. ADB is unavailable; compilation is not a claim
-that those hardware assertions have executed. Service attachment and enrollment
-provisioning remain required.
+wiping after a failed consumer. The subsequent Pixel run above verifies those
+hardware assertions. Service attachment and enrollment provisioning remain required.
 
 ### Public enrollment record and storage
 
