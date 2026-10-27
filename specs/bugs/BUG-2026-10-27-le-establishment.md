@@ -115,6 +115,20 @@ The earlier statement about untested phone/browser restarts is superseded by
 this result. Full computer reboot and automatic adapter-reset recovery remain
 unverified; the original radio-establishment root cause remains unresolved.
 
+### Live unanswered-request timeout
+
+On the installed builds, the explicitly locked Firefox extension started an
+unlock at 12:05:35.352156, authenticated TLS at 12:05:36.140491, and was left
+unanswered. At 12:06:35.352588 the verifier reported `error=Timeout`, matching
+the fixed 60-second transaction deadline. The local request socket closed,
+Android logged the approval activity becoming invisible, and the extension
+still displayed its locked screen with the biometric button available. No
+master password, approval, or second concurrent request was supplied.
+
+The subsequent intended denial test did not start a request: window focus and
+geometry changed during UI interaction. No denial success is claimed and no
+request was pending at that check. Coordinate the desktop UI before retrying.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
