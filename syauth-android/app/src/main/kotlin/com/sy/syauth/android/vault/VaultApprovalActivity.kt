@@ -24,6 +24,7 @@ class VaultApprovalActivity : FragmentActivity() {
 
     private suspend fun authorize(current: VaultApprovalRegistry.Ticket) {
         val request = current.approval.snapshot() ?: run { finishAndRemoveTask(); return }
+        var stage = "prepare"
         try {
             val keys = VaultKeyStore()
             val cipher = when (request.kind.toInt()) {
@@ -31,8 +32,11 @@ class VaultApprovalActivity : FragmentActivity() {
                 UNWRAP -> keys.prepareDecrypt(current.keyAlias, request.payload.copyOfRange(0, NONCE_BYTES))
                 else -> error("Invalid vault operation")
             }
+            stage = "associated-data"
             cipher.updateAAD(request.binding)
+            stage = "biometric"
             VaultBiometricOperation.authorize(this, "Approve vault access", "${current.hostName} · ${current.accountName}", cipher)
+            stage = "cryptography"
             val result = if (request.kind.toInt() == WRAP) {
                 val encrypted = cipher.doFinal(request.payload)
                 try { cipher.iv + encrypted } finally { encrypted.fill(0) }
@@ -42,7 +46,8 @@ class VaultApprovalActivity : FragmentActivity() {
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            android.util.Log.w("syauth.vault", "Approval failed stage=$stage type=${failure.javaClass.simpleName}")
             current.approval.complete(ByteArray(0))
             Toast.makeText(this, "Vault approval unavailable or cancelled", Toast.LENGTH_SHORT).show()
         } finally {
