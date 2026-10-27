@@ -184,6 +184,15 @@ acknowledged by 12:23:20.997. Thus the complete transport recovered automaticall
 after this controlled reset, although it took retries. A fresh biometric unlock
 over that recovered connection remains the next live acceptance check.
 
+That acceptance check passed at 12:30 Pacific: Firefox was explicitly locked,
+then one request opened at 12:30:34.185305 and authenticated TLS at
+12:30:42.423418. Following phone approval the request socket closed, and the
+extension's unlocked search/add interface was visually verified. Verifier PID
+1054381 was unchanged since its automatic adapter-loss restart. This proves
+successful vault unlock after the tested automatic reset recovery, without
+manual service restart or re-pairing. It does not establish the cause of the
+earlier intermittent radio-establishment errors or full computer-reboot recovery.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
