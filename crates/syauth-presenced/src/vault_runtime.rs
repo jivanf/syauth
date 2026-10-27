@@ -142,5 +142,15 @@ mod tests {
         assert!(confirmed_peer(&[1; 32], None).is_err());
         bond.status = syauth_core::BondStatus::Revoked { reason: "test".into() };
         assert!(confirmed_peer(&[1; 32], Some(&bond)).is_err());
+        let directory = tempfile::tempdir().unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let path = directory.path().join("bonds.toml");
+        let mut store = syauth_core::BondStore::empty();
+        store.add(bond).unwrap();
+        store.save(&path).unwrap();
+        let restored = syauth_core::BondStore::load(&path).unwrap();
+        assert_eq!(restored.list().len(), 1);
+        assert!(confirmed_peer(&[1; 32], restored.list().first()).is_err());
     }
 }

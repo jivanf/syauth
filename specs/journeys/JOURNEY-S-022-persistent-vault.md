@@ -6,6 +6,28 @@
 
 ## 1. Journey
 
+### Revocation persistence checkpoint — October 27
+
+The startup admission test now saves a revoked synthetic bond to a private
+directory, reloads it through `BondStore`, and confirms `confirmed_peer` rejects
+the restored identity. An initial fixture failure correctly rejected directory
+mode 0755; the fixture now uses required mode 0700. No production policy changed.
+The separately run root test
+`protected_bond_selection_rejects_unknown_revoked_and_public_files` passed with
+disposable `/run` storage. CLI tests verify actual revoke-command persistence
+and idempotency; orchestrator tests verify removal on reload; service tests
+verify revoked connections close. These are component/fixture checks, not a
+complete real-phone loss/replacement exercise.
+
+Source tracing confirms bond-file changes feed the existing inotify reload,
+which removes revoked peers; `PersistentPeripheral::remove_peer` clears and
+drops their vault registration, retiring retained endpoints. On fresh startup,
+`PreparedVault::load` requires the exact enrolled identity in an active bond.
+Watcher failure falls back to SIGHUP, so recovery instructions must require
+observing reload or explicitly restarting the verifier, not merely saving the
+revoked record. Retiring/replacing the old confirmed enrollment, rejection of
+old ciphertext after replacement, and live recovery acceptance remain open.
+
 ### Durable-boundary fault injection
 
 The root integration test now injects EIO and SIGKILL at every fsync boundary in
