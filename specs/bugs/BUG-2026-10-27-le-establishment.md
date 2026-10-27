@@ -49,6 +49,22 @@ desktop HCI evidence if the near-antenna failure persists.
 
 ## Traceability
 
+### Near-antenna follow-up
+
+The user confirmed the phone was beside the antenna and authorized desktop and
+Firefox UI acceptance tests. At 11:51–11:54 the link still failed. A desktop
+radio off/on cycle, phone radio off/on cycle, and verifier restart did not
+restore it during observation. Pairing and enrollment were preserved. The
+restarted verifier (PID 781370) registered GATT and its vault listener normally.
+The desktop app reopened at its locked screen with system authentication
+available, but no vault request was initiated without a working link.
+
+Privileged bounded controller captures became available. Filtered output showed
+successful controller commands but no usable connection-completion evidence;
+this is inconclusive and does not establish a hardware defect. The host exposes
+one Intel 8087:0a2b Bluetooth USB interface. A clean companion process restart is
+the next isolated check; it does not clear application data or keys.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
