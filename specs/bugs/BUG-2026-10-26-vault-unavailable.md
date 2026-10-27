@@ -55,3 +55,12 @@ previous binary is retained under
 `/usr/local/libexec/syauth-diagnostic-rollback.aiSVuR0N/`. Service startup restored
 the vault listener and UID-1000 mode-0600 socket. This is diagnostic deployment,
 not evidence that the reported unlock failure is fixed.
+
+Stage diagnostics from `8126de6` were subsequently deployed after confirming no
+request socket remained. The full test run passed 596 tests (19 gated skips);
+the final transport rerun passed 76 (3 gated skips). Clippy and formatting pass;
+the same three maintenance advisories still fail the aggregate lint gate.
+Rollback binary: `/usr/local/libexec/syauth-stage-rollback.8a56StPY/`.
+The listener restarted successfully; phone notification resubscription must be
+verified before the next manual vault request. No root cause or successful
+enrollment is claimed by this diagnostic-only change.
