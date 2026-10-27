@@ -65,6 +65,15 @@ this is inconclusive and does not establish a hardware defect. The host exposes
 one Intel 8087:0a2b Bluetooth USB interface. A clean companion process restart is
 the next isolated check; it does not clear application data or keys.
 
+The companion restart (PID 11845) also failed to establish the link. A targeted
+`usbreset 8087:0a2b` at 11:55:03 completed, but the kernel logged
+`Reading supported features failed (-16)` and `Error reading debug features`.
+These messages do not independently prove the cause of the original failure.
+After reset, BlueZ reported Powered=true and ActiveInstances=0: advertising had
+not recovered within the 20-second observation. The verifier was restarted to
+restore its registration. This adapter-reset recovery failure must be tested
+separately from notification resubscription and original link establishment.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
