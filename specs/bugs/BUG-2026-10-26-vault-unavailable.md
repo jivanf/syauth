@@ -122,6 +122,30 @@ approval. It does not yet establish why BlueZ omits reacquisition or prove a
 fix. Next, test whether explicitly disabling then enabling the CCCD restores
 acquisition, retaining all enrollment, TLS, biometric and deadline checks.
 
+### Subscription renewal verification
+
+The Android client now serializes acknowledged disable and enable CCCD writes
+for each notification characteristic. Its vault readiness callback remains after
+the enable acknowledgement, and a failed reset closes the operation queue.
+The vault regression failed before the change, then passed; the existing
+same-handle reconnect regression was strengthened for PAM and also failed before
+the matching PAM change. The additional reset-failure test rejects vault writes.
+
+With the updated APK installed in place (no data clearing), the same verifier
+PID 247205 received fresh `AcquireNotify` calls for vault `char2`, where the
+unchanged enabled-only subscription had received none. A controlled disconnect
+produced another fresh vault acquisition without restarting the daemon. Applying
+the same reset to PAM also restored `char0`: at 11:20:08 Pacific both callbacks
+arrived and both verifier sockets had live peers. No vault payload or biometric
+request was sent by these transport checks. Full unlock after reconnect remains
+a separate acceptance check.
+
+Verification: 175 Android host tests passed, zero skipped/failed; APK build
+succeeded. Rust suite: 597 passed, 19 gated skips. Formatting and Clippy pass;
+aggregate lint still fails on RUSTSEC-2026-0370/0371/0372, without suppressions.
+The retained bond, enrollment, TLS policy, per-operation biometric requirement,
+queue bounds and deadlines are unchanged.
+
 Add warning events at the existing reservation and unavailable-exchange branches.
 Only the fieldless `VaultGattError` enum is formatted. No request, binding,
 payload, account, certificate, key or packet is logged. Do not add data-bearing

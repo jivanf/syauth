@@ -160,6 +160,27 @@ private fun shadowGattAddService(
 @Config(sdk = [34])
 class PersistentGattClientTest {
     @Test
+    fun failedCccdResetCannotEnableVault() {
+        val rig = VaultRig()
+        rig.callback.onMtuChanged(rig.handle, 247, BluetoothGatt.GATT_SUCCESS)
+        rig.callback.onDescriptorWrite(rig.handle, rig.notify.getDescriptor(TEST_CCCD_UUID), BluetoothGatt.GATT_FAILURE)
+        assertEquals(0, rig.valueLimit)
+        assertEquals(listOf(VAULT_NOTIFY_UUID), rig.operations.descriptors)
+        assertEquals(false, rig.client.writeVaultPackets(listOf(ByteArray(23))))
+    }
+    @Test
+    fun vaultSubscriptionClearsPersistedCccdBeforeEnabling() {
+        val rig = VaultRig()
+        rig.callback.onMtuChanged(rig.handle, 247, BluetoothGatt.GATT_SUCCESS)
+        val descriptor = rig.notify.getDescriptor(TEST_CCCD_UUID)
+        assertArrayEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE, descriptor.value)
+        rig.callback.onDescriptorWrite(rig.handle, descriptor, BluetoothGatt.GATT_SUCCESS)
+        assertArrayEquals(TEST_CCCD_ENABLE_NOTIFY, descriptor.value)
+        assertEquals(0, rig.valueLimit)
+        rig.callback.onDescriptorWrite(rig.handle, descriptor, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(244, rig.valueLimit)
+    }
+    @Test
     fun tooSmallMtuCannotEnableVaultOrAcceptPackets() {
         val rig = VaultRig()
         rig.ready(23)
@@ -198,6 +219,10 @@ class PersistentGattClientTest {
         rig.callback.onConnectionStateChange(rig.handle, 0, BluetoothProfile.STATE_CONNECTED)
         rig.callback.onServicesDiscovered(rig.handle, BluetoothGatt.GATT_SUCCESS)
         val challenge = rig.service.getCharacteristic(SYAUTH_CHALLENGE_CHAR_UUID)
+        assertArrayEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE, challenge.getDescriptor(TEST_CCCD_UUID).value)
+        rig.callback.onDescriptorWrite(rig.handle, challenge.getDescriptor(TEST_CCCD_UUID), BluetoothGatt.GATT_SUCCESS)
+        assertEquals(listOf(517), rig.operations.mtus)
+        assertArrayEquals(TEST_CCCD_ENABLE_NOTIFY, challenge.getDescriptor(TEST_CCCD_UUID).value)
         rig.callback.onDescriptorWrite(rig.handle, challenge.getDescriptor(TEST_CCCD_UUID), BluetoothGatt.GATT_SUCCESS)
         assertEquals(listOf(517,517), rig.operations.mtus)
         rig.ready()
@@ -259,6 +284,8 @@ class PersistentGattClientTest {
         assertEquals(0, ready)
         opener.lastCallback!!.onMtuChanged(handle, 247, BluetoothGatt.GATT_SUCCESS)
         assertEquals(listOf(VAULT_NOTIFY_UUID), operations.descriptors)
+        assertEquals(0, ready)
+        opener.lastCallback!!.onDescriptorWrite(handle, notify.getDescriptor(TEST_CCCD_UUID), BluetoothGatt.GATT_SUCCESS)
         assertEquals(0, ready)
         opener.lastCallback!!.onDescriptorWrite(handle, notify.getDescriptor(TEST_CCCD_UUID), BluetoothGatt.GATT_SUCCESS)
         assertEquals(244, ready)
@@ -377,6 +404,7 @@ class PersistentGattClientTest {
             deviceMac = TEST_DEVICE_MAC,
             onChallenge = { _, _ -> },
             gattOpener = opener,
+            operations = RecordingGattOperations(),
         )
         client.start()
 
@@ -391,6 +419,8 @@ class PersistentGattClientTest {
         val challenge = service.getCharacteristic(SYAUTH_CHALLENGE_CHAR_UUID)
         val cccd = challenge.getDescriptor(TEST_CCCD_UUID)
         assertNotNull("CCCD descriptor present", cccd)
+        assertArrayEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE, cccd.value)
+        callback.onDescriptorWrite(handle, cccd, BluetoothGatt.GATT_SUCCESS)
         assertArrayEquals(TEST_CCCD_ENABLE_NOTIFY, cccd.value)
     }
 
@@ -487,6 +517,7 @@ private class VaultRig {
     }
     fun ready(mtu: Int = 247) {
         callback.onMtuChanged(handle, mtu, BluetoothGatt.GATT_SUCCESS)
+        callback.onDescriptorWrite(handle, notify.getDescriptor(TEST_CCCD_UUID), BluetoothGatt.GATT_SUCCESS)
         callback.onDescriptorWrite(handle, notify.getDescriptor(TEST_CCCD_UUID), BluetoothGatt.GATT_SUCCESS)
     }
 }

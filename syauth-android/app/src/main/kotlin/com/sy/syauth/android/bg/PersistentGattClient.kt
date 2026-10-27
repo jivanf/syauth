@@ -192,12 +192,17 @@ public class PersistentGattClient internal constructor(
         val descriptor = notify.getDescriptor(CCCD_UUID) ?: return
         if (!vaultConfiguring.compareAndSet(false, true)) return
         operationQueue.submit("mtu", { operations.mtu(handle, 517) }, {
+            // Clear the bonded peer's persisted CCCD before acquiring a fresh notification channel.
             operationQueue.submit("descriptor:${notify.uuid}", {
-                operations.notify(handle, notify) && operations.descriptor(handle, descriptor, CCCD_ENABLE_NOTIFY)
+                operations.descriptor(handle, descriptor, BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
             }, {
-                vaultValueLimit = negotiatedValueLimit
-                vaultConfiguring.set(false)
-                vaultListener?.onReady(vaultValueLimit)
+                operationQueue.submit("descriptor:${notify.uuid}", {
+                    operations.notify(handle, notify) && operations.descriptor(handle, descriptor, CCCD_ENABLE_NOTIFY)
+                }, {
+                    vaultValueLimit = negotiatedValueLimit
+                    vaultConfiguring.set(false)
+                    vaultListener?.onReady(vaultValueLimit)
+                })
             })
         })
     }
@@ -483,7 +488,11 @@ public class PersistentGattClient internal constructor(
             if (!operations.notify(g, challenge)) {
                 Log.w(PERSISTENT_GATT_LOG_TAG, "setCharacteristicNotification false")
             }
-            val ok = operationQueue.submit("descriptor:${challenge.uuid}", { operations.descriptor(g, cccd, CCCD_ENABLE_NOTIFY) }, { configureVault(g) })
+            val ok = operationQueue.submit("descriptor:${challenge.uuid}", {
+                operations.descriptor(g, cccd, BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
+            }, {
+                operationQueue.submit("descriptor:${challenge.uuid}", { operations.descriptor(g, cccd, CCCD_ENABLE_NOTIFY) }, { configureVault(g) })
+            })
             Log.i(PERSISTENT_GATT_LOG_TAG, "subscribed: writeDescriptor=$ok")
         }
 

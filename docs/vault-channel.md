@@ -356,6 +356,14 @@ allows at most 512 outstanding operations and gives each a five-second timeout.
 A failure closes the queue, cancels the listener immediately and reconnects;
 stale connection callbacks and expired timer generations cannot advance it.
 Readiness is emitted only after MTU >= 64 and vault CCCD acknowledgement.
+On each subscription, Android first writes and awaits the disabled CCCD value,
+then writes and awaits the enabled value. This applies to both PAM and vault
+notifications: a bonded BlueZ peer can retain the enabled CCCD across disconnect
+while its acquired notification socket is closed. Repeating only the enabled
+write can report success without a new `AcquireNotify`. Reset failure or timeout
+uses the existing queue cancellation/reconnect path; it never marks vault ready.
+See the October 27 reconnect evidence in
+`../specs/bugs/BUG-2026-10-26-vault-unavailable.md`.
 Without an attached enrolled coordinator, the vault channel stays disabled.
 The coordinator and desktop characteristic handler are still S-022 integration
 work; this API does not by itself enable persistent unlock.
