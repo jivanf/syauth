@@ -18,7 +18,7 @@ members = [
 # The `crates/syauth-core/fuzz` crate is a stand-alone libFuzzer harness; it is
 # only buildable on nightly with `cargo fuzz` instrumentation and is therefore
 # kept out of the regular workspace build.
-exclude = ["crates/syauth-core/fuzz", "vendor/askama_derive-0.16.1"]
+exclude = ["crates/syauth-core/fuzz", "vendor/askama_derive-0.16.1", "vendor/secret-service-6.0.0"]
 resolver = "2"
 
 [workspace.package]

@@ -41,6 +41,30 @@ user's credential store.
 
 ## Required closure
 
+### Workspace migration under verification
+
+The exact source revision is now vendored under `vendor/secret-service-6.0.0`
+with upstream licenses and workspace rustfmt formatting only. Cargo excludes it from
+workspace membership so upstream service-dependent unit tests cannot accidentally
+target a desktop bus. No Git-source exception or advisory ignore is used.
+`scripts/test-secret-service-isolated.sh` ran the repository's actual
+`encrypted_session_roundtrip_replace_remove` integration test successfully on a
+new private bus and memory-only collection. The script removes inherited keyring
+control variables, requires a different bus address, bounds execution and reaps
+its private daemon. It retains only empty temporary directory scaffolding; no
+real credentials are read or written. Run it from the repository root with the
+same Cargo profile settings as the build. Shellcheck passes.
+
+Workspace verification passed 597 tests with 19 gated skips. `make lint` now
+passes Clippy, formatting, cargo-audit and cargo-deny (advisories, bans, licenses,
+sources). Existing duplicate-version warnings for serde_spanned, syn and toml
+remain; no new ignore was added. Four obsolete duplicate skips were removed.
+The exact local dependency version is pinned to 6.0.0. The isolated integration
+test is rerun after mechanical formatting. This closes the three source-level
+maintenance advisory failures, not deployed binary verification. Installed
+artifacts still need rebuilding and acceptance checks. Historical statements
+below describe earlier checks, not the currently selected source dependency.
+
 ### October 27 upstream recheck
 
 `cargo search secret-service --limit 3` still reports released version 5.2.0.

@@ -97,12 +97,8 @@ skip = [
     { crate = "digest@0.10.7" },
     { crate = "getrandom@0.2.17" },
     { crate = "getrandom@0.4.2" },
-    { crate = "hkdf@0.12.4" },
-    { crate = "hmac@0.12.1" },
     { crate = "sha2@0.10.9" },
-    { crate = "toml@0.5.11" },
     { crate = "toml_datetime@1.1.1+spec-1.1.0" },
-    { crate = "toml_edit@0.25.11+spec-1.1.0" },
     { crate = "winnow@1.0.3" },
 ]
 skip-tree = []

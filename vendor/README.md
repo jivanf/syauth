@@ -17,3 +17,21 @@ Do not make additional local changes without reviewing and recording them here.
 Remove this patch when a published Askama release includes the upstream fix,
 then rebuild all native libraries and generated bindings and rerun device tests.
 No advisory suppression or Git-source allowlist relaxation is used.
+
+## Secret Service zbus 6 migration
+
+`secret-service-6.0.0` contains source and licenses from
+`hwchen/secret-service-rs` commit `7a91b597904c1847f18a06b72a19ee8153e0a578`
+(upstream PR 122, unreleased). The retained files are `Cargo.toml`, `src/`,
+both licenses, README and changelog; CI files are not needed to build the crate.
+Rust source is mechanically formatted with this workspace's rustfmt settings;
+no behavioral patch is applied.
+This removes the unmaintained zbus 5 component chain without disabling the
+encrypted Secret Service fallback or allowing unpinned Git dependencies.
+
+The candidate and the actual syauth storage adapter passed encrypted synthetic
+roundtrip, replacement and removal against an isolated memory-only keyring.
+Full workspace and deployment verification are separate requirements. See
+`specs/audits/DEPENDENCIES-2026-10-23-secret-service.md` for review evidence.
+Do not silently track the PR branch. Replace this vendored source with a reviewed
+published release when available and rerun the isolated storage and workspace gates.
