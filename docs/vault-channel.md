@@ -18,6 +18,17 @@ acceptable confidentiality key for this feature.
 
 ### Isolated recovery evidence — October 27
 
+Post-computer-reboot checkpoint: boot ID changed to
+`e05e33dc-4b47-4777-b5f6-5553f53374fe`. The verifier started automatically at
+13:14 Pacific as PID 582 with zero restarts, retried initial BlueZ readiness,
+registered GATT and opened the vault listener. The desktop opened locked with
+system authentication available. Its request at 13:16:18 failed at 13:16:40
+with `Unavailable`, `awaiting_approval=false`, before TLS authentication was
+logged. The phone had connected but was disconnected afterward. The request
+socket closed and the vault stayed locked. No second request was started.
+ADB was unavailable (the prior address refused connection and mDNS found none),
+so phone-side diagnosis requires reconnection. Full reboot unlock remains open.
+
 Bluetooth off/on was verified on the installed Pixel: the screen changed to
 “Bluetooth is off. Turn it on to receive approval requests.” and then
 “Bluetooth is on. Ready for approval requests.” without restarting the app.
