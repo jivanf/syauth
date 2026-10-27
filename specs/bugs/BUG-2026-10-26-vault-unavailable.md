@@ -77,6 +77,26 @@ Cipher, update the unchanged binding, then doFinal. No key policy is weakened.
 Live verification of this correction is pending; the stage diagnostic alone
 does not prove the exception's underlying Keystore error code.
 
+## Live correction verification
+
+Verifier `456d78d` and Android `7ddd52e` completed the internal synthetic wrap
+after the update: status 0, 60-byte ciphertext. The Android system hierarchy
+showed `Approve vault access` and the enrolled labels. A subsequent sequential
+roundtrip at 18:23 Pacific used random 32-byte disposable data, kept ciphertext
+only in process memory, and obtained separate successful wrap (60 bytes) and
+unwrap (32 bytes) responses over fresh authenticated BLE TLS sessions. A
+constant-time comparison matched the recovered plaintext. All probe buffers
+were wiped before exit. No real vault key or password was read or persisted.
+
+Final Rust suite: 597 passed, 19 gated skips; Android host suite/build succeeded.
+Formatting and Clippy pass; the recorded three maintenance advisories still fail
+aggregate lint. Changes are committed; installed verifier/Android are updated.
+This closes the reproduced synthetic write/approval failures, not S-022:
+actual Bitwarden enrollment, app/OS/phone restart, Firefox, recovery and the
+post-APK-replacement notification reconnection failure still need verification.
+Configured Bitwarden MCP exposes no desktop biometric-setting/enrollment operation;
+do not substitute a browser, CLI, desktop automation or direct vault-state access.
+
 ## Diagnostic Change
 Add warning events at the existing reservation and unavailable-exchange branches.
 Only the fieldless `VaultGattError` enum is formatted. No request, binding,
