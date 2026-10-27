@@ -140,6 +140,14 @@ not unlock the vault. A separate fresh request at 12:08:35 authenticated TLS at
 12:08:36, demonstrating that cancellation released the channel reservation;
 successful approval of that separate request is not established by this fact.
 
+The unanswered 12:08:35 retry expired at 12:09:35 with Timeout. After the user
+confirmed readiness to approve, a new Firefox request at 12:12:27.195927
+authenticated TLS at 12:12:28.158658 and completed. Its socket closed, and the
+extension's unlocked search/add interface was visually verified afterward.
+Verifier PID 796775 remained unchanged across cancellation, timeout, and this
+successful retry. Thus both negative outcomes released the channel for a later
+successful phone-approved unlock; neither required re-pairing or daemon restart.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
