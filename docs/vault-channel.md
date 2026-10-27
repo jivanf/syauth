@@ -7,8 +7,9 @@ passes the source maintenance gate and is deployed. Phone and Firefox restarts,
 explicit cancellation, unanswered-request timeout, and a subsequent successful
 unlock have also passed on the installed builds. Automatic adapter-reset
 recovery followed by a successful Firefox unlock has passed. Isolated recovery
-checks below passed; full computer reboot (last) and the complete replacement
-provisioning workflow remain acceptance gates. No spare phone is available; the user authorized isolated
+checks below passed. Full computer reboot followed by desktop and Firefox
+phone-approved unlock passed at 13:18–13:19 Pacific. A combined replacement
+deployment on a second physical phone remains unverified. No spare phone is available; the user authorized isolated
 recovery tests without revoking the working Pixel. The sections below include historical implementation
 checkpoints; their earlier "not installed" statements describe those dates.
 This is an additive channel;
@@ -28,6 +29,17 @@ logged. The phone had connected but was disconnected afterward. The request
 socket closed and the vault stayed locked. No second request was started.
 ADB was unavailable (the prior address refused connection and mDNS found none),
 so phone-side diagnosis requires reconnection. Full reboot unlock remains open.
+
+The subsequent retry passed after the user moved the phone near the antenna
+and reconnected ADB. Desktop request 13:18:12.948313 authenticated TLS at
+13:18:19.865490; its socket closed and the unlocked Vault header was observed.
+Firefox request 13:18:53.652589 authenticated TLS at 13:18:56.195107; its socket
+closed and the unlocked extension Add/account controls were observed. Android
+closed both approval activities. No Bitwarden master password, re-pairing or
+manual verifier restart was used after this computer boot. PID 582 remained
+unchanged with NRestarts=0. This verifies restart-persistent unlock on this
+computer. Distance is a possible explanation for the first disconnect, not a
+proven radio root cause; reliable range is not guaranteed.
 
 Bluetooth off/on was verified on the installed Pixel: the screen changed to
 “Bluetooth is off. Turn it on to receive approval requests.” and then
