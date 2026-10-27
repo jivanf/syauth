@@ -140,6 +140,14 @@ arrived and both verifier sockets had live peers. No vault payload or biometric
 request was sent by these transport checks. Full unlock after reconnect remains
 a separate acceptance check.
 
+A second controlled disconnect with both resets installed initially encountered
+two service-discovery disconnects (Android status 147). The existing watchdog
+recovered without intervention: at 11:21:23 Pacific, all four CCCD writes
+succeeded and BlueZ reacquired both `char0` and `char2`. Verifier PID 247205 was
+unchanged, with new live socket pairs 1067656/1067655 and 1067658/1067657.
+This verifies transport recovery after that disconnect, not a latency guarantee
+or an end-to-end vault unlock.
+
 Verification: 175 Android host tests passed, zero skipped/failed; APK build
 succeeded. Rust suite: 597 passed, 19 gated skips. Formatting and Clippy pass;
 aggregate lint still fails on RUSTSEC-2026-0370/0371/0372, without suppressions.
