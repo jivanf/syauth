@@ -111,6 +111,34 @@ fn publication_requires_compared_record_and_refuses_existing_destination() {
     for name in ["enrollment.json", "syauth-vault-host.cred"] {
         assert_eq!(std::fs::metadata(destination.join(name)).unwrap().mode() & 0o777, 0o600);
     }
+    let mut replacement = bond();
+    replacement.pubkey = [8; 32];
+    replacement.peer_id = syauth_core::peer_id_from_pubkey(&replacement.pubkey);
+    let next_path = parent.path().join("next-pending");
+    let next_offer = PendingEnrollment::create(&next_path, request(&replacement)).unwrap();
+    let next = PendingEnrollment::load(&next_path).unwrap();
+    let (next_certificate, _) = syauth_core::vault_identity::generate().unwrap();
+    let next_response = phone_response(&next_offer, next_certificate.as_ref());
+    assert!(next.review_response(&response, &replacement).is_err());
+    let compared = next
+        .review_response(&next_response, &replacement)
+        .unwrap()
+        .confirmation_fingerprint();
+    assert!(
+        next.publish_confirmed(&next_response, &replacement, &destination, &compared)
+            .is_err()
+    );
+    std::fs::rename(&destination, parent.path().join("retired")).unwrap();
+    std::fs::File::open(parent.path()).unwrap().sync_all().unwrap();
+    next.publish_confirmed(&next_response, &replacement, &destination, &compared)
+        .unwrap();
+    let restored = syauth_presenced::vault_enrollment::EnrollmentMetadata::load(&metadata_path).unwrap();
+    assert_eq!(restored.phone_identity, replacement.pubkey);
+    assert_eq!(restored.account, metadata.account);
+    assert_ne!(restored.enrollment, metadata.enrollment);
+    assert_ne!(restored.host, metadata.host);
+    assert_eq!(std::fs::read(parent.path().join("retired/enrollment.json")).unwrap(), original);
+    assert!(next.publish_confirmed(&response, &bond(), &destination, &fingerprint).is_err());
 }
 
 #[test]

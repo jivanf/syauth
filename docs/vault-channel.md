@@ -18,6 +18,14 @@ acceptable confidentiality key for this feature.
 
 ### Isolated recovery evidence — October 27
 
+Bluetooth off/on was verified on the installed Pixel: the screen changed to
+“Bluetooth is off. Turn it on to receive approval requests.” and then
+“Bluetooth is on. Ready for approval requests.” without restarting the app.
+The phone connected at 12:43:58 Pacific and renewed notifications. A desktop
+request at 12:44:27 authenticated TLS at 12:44:28, completed after fingerprint
+approval, and displayed the unlocked Vault header. Android closed the approval
+activity at 12:44:31. No manual verifier restart or re-pairing was needed.
+
 The user successfully unlocked the installed desktop app with the master
 password after an explicit UI lock, without a phone authorization request.
 This verifies conventional local fallback on the current installation; it does
@@ -31,6 +39,15 @@ key rejects the old ciphertext, then encrypts and decrypts fresh data with the
 replacement key. Both test aliases are deleted in `finally`. The working
 enrollment and its keys are not changed. This exercises replacement keys on one
 physical phone, not migration to a second phone or account recovery.
+
+The publication test additionally retires its old directory by rename, syncs
+the parent, and publishes a fresh confirmed enrollment for a different signing
+identity. It rejects an old response and overwriting the active destination,
+preserves the retired metadata, and checks that account binding stays the same
+while host and enrollment identifiers change. This isolated procedure passed;
+the combined real-phone replacement UI flow is not claimed verified. The full
+Rust suite passed 601 tests (19 gated skips), and `make lint` passed after this
+test extension. The gated publication test was also run explicitly as root.
 
 The root-isolated tests `protected_bond_selection_rejects_unknown_revoked_and_public_files`
 and `response_review_binds_original_offer_and_current_confirmed_phone` also
