@@ -377,6 +377,7 @@ fn validate_write(offset: u16, prepare: bool, request: bool, mtu: u16, size: usi
         return Err(ReqError::InvalidOffset);
     }
     if prepare || !request {
+        tracing::warn!(prepare, request, "vault write operation rejected");
         return Err(ReqError::NotSupported);
     }
     if mtu < 64 || !(22..=usize::from(mtu - 3).min(512)).contains(&size) {
