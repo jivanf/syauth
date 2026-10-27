@@ -1,0 +1,41 @@
+# Vault enrollment reports unavailable without a phone prompt
+
+## Summary
+Unchecking the restart-password setting in the installed private Bitwarden
+desktop reports `phone unlock unavailable`; no phone approval is observed.
+
+## Reproduction
+- Method: user-operated desktop settings, respecting the Bitwarden MCP-only rule.
+- Evidence: user screenshot reports `Error invoking remote method 'biometric':
+  Error: phone unlock unavailable`.
+- Root verifier active; enrolled phone bonded and connected; Android logs show
+  successful service discovery and both notification descriptor writes.
+- Observed verifier request sockets 12820998 and 12877764; both subsequently
+  closed. No duplicate request was launched by the assistant.
+
+## Expected Behavior
+An authenticated channel reaches a fresh hardware-backed phone approval, then
+returns only the wrapped key to the desktop for persistent ciphertext storage.
+
+## Actual Behavior
+Desktop reports unavailable, with no observed phone approval.
+
+## Root Cause Analysis
+Not established. The existing response intentionally merges several failures.
+Connectivity alone does not prove an authenticated TLS exchange. Distinguish
+reservation failure from transport exchange failure before changing behavior.
+
+## Diagnostic Change
+Add warning events at the existing reservation and unavailable-exchange branches.
+Only the fieldless `VaultGattError` enum is formatted. No request, binding,
+payload, account, certificate, key or packet is logged. Do not add data-bearing
+fields to this diagnostic error without revisiting that guarantee. Response
+mapping, consent, deadlines and credential handling remain unchanged. Timing of
+failed attempts is observable to journal readers; payload logging is forbidden.
+
+## Traceability
+- Diagnostic source: `crates/syauth-presenced/src/vault_service.rs`.
+- Existing tests: that module's unauthorized, cancellation, lifecycle and
+  synthetic transport tests; full `make test` and `make lint` gates.
+- Root-cause regression test and fix: pending diagnostic evidence.
+- Journey: `specs/journeys/JOURNEY-S-022-persistent-vault.md` remains open.

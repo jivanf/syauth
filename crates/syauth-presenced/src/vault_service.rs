@@ -105,7 +105,10 @@ impl VaultService {
         };
         let transaction = match reservation {
             Ok(transaction) => transaction,
-            Err(_) => return Some(LocalResponse::Unavailable),
+            Err(error) => {
+                tracing::warn!(?error, "vault channel reservation failed");
+                return Some(LocalResponse::Unavailable);
+            }
         };
         let cancelled = async {
             let mut byte = [0];
@@ -118,7 +121,10 @@ impl VaultService {
             Ok(payload) => Some(LocalResponse::Success(payload)),
             Err(VaultGattError::Cancelled) => None,
             Err(VaultGattError::Protocol | VaultGattError::InvalidPacket) => Some(LocalResponse::Denied),
-            Err(_) => Some(LocalResponse::Unavailable),
+            Err(error) => {
+                tracing::warn!(?error, "vault channel exchange failed");
+                Some(LocalResponse::Unavailable)
+            }
         }
     }
 }
