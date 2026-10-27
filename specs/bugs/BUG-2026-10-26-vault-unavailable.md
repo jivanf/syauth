@@ -25,6 +25,12 @@ Not established. A later user retry produced `vault channel exchange failed
 error=Timeout` at 17:42:24 Pacific on October 26. Its socket closed afterward.
 This rules out failure to reserve that attempt's channel but does not establish
 whether TLS completed. The existing response intentionally merges several failures.
+The next observed attempt opened at 17:52:17 Pacific and ended at 17:53:17 with
+`vault receive failed awaiting_approval=false` and `error=Timeout`; no TLS-ready
+marker was emitted. Android forced a reconnect at 17:52:18, then rediscovered
+services and subscribed. This locates the stall before TLS authentication, not
+inside the biometric UI. A failed vault characteristic write now records only
+its numeric Android GATT status before the existing recovery path runs.
 Connectivity alone does not prove an authenticated TLS exchange. Distinguish
 reservation failure from transport exchange failure before changing behavior.
 

@@ -516,6 +516,9 @@ public class PersistentGattClient internal constructor(
 
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             if (gatt.get() !== g) return
+            if (characteristic.uuid == VAULT_WRITE_UUID && status != BluetoothGatt.GATT_SUCCESS) {
+                Log.w(PERSISTENT_GATT_LOG_TAG, "Vault GATT write failed status=$status")
+            }
             operationQueue.complete("write:${characteristic.uuid}", status == BluetoothGatt.GATT_SUCCESS)
         }
 
