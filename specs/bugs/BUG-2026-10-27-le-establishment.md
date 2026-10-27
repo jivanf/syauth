@@ -93,6 +93,28 @@ Installed acceptance checks then passed without entering a master password:
 Full computer/browser/phone reboot and automatic adapter-reset recovery are not
 proved by these checks; S-022 remains incomplete.
 
+### Phone and Firefox restart acceptance
+
+The subsequent authorized test restarted Firefox (old PID 3917 exited; new PID
+842002) and rebooted the Pixel. The user unlocked/reconnected the phone's ADB at
+192.168.0.8:43539. Android reported boot completion. Companion PID 11817 connected
+at 12:01:53 and acknowledged all CCCD reset/enable writes at 12:01:55. The desktop
+verifier remained PID 796775; no verifier restart or re-pairing was used in this
+test. This proves reconnection after phone reboot in this run, not unattended
+startup before the Android device's first unlock.
+
+Bitwarden desktop was reopened as the native messaging host. The restarted
+Firefox extension displayed its locked screen and initiated one request at
+12:02:29. TLS authenticated at 12:02:31; the phone approval activity became
+invisible at 12:02:33. After the request socket closed, reopening the extension
+showed its unlocked search/add interface. No master password was entered and
+no vault item was opened. Existing phone enrollment and encrypted unlock
+material therefore survived the tested phone/browser restart sequence.
+
+The earlier statement about untested phone/browser restarts is superseded by
+this result. Full computer reboot and automatic adapter-reset recovery remain
+unverified; the original radio-establishment root cause remains unresolved.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
