@@ -42,6 +42,7 @@ impl VaultTransaction {
             result = async {
                 opening_attempted = true;
                 self.send(&open_packet(&token).map_err(|_| VaultGattError::Protocol)?).await?;
+                tracing::info!("vault opening sent");
                 self.exchange_records(&mut channel, &mut stream, &request).await
             } => result,
         };
@@ -67,6 +68,7 @@ impl VaultTransaction {
         loop {
             self.check()?;
             if channel.is_ready() && !requested {
+                tracing::info!("vault TLS authenticated");
                 channel.send(request).map_err(|_| VaultGattError::Protocol)?;
                 requested = true;
             }
@@ -74,7 +76,9 @@ impl VaultTransaction {
             for packet in stream.fragment(&outgoing).map_err(|_| VaultGattError::Protocol)? {
                 self.send(&packet).await?;
             }
-            let packet = self.receive().await?;
+            let packet = self.receive().await.inspect_err(|_| {
+                tracing::warn!(awaiting_approval = requested, "vault receive failed");
+            })?;
             let bytes = stream
                 .accept(&packet)
                 .map_err(|_| VaultGattError::Protocol)?

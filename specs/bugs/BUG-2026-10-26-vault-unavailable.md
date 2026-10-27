@@ -21,7 +21,10 @@ returns only the wrapped key to the desktop for persistent ciphertext storage.
 Desktop reports unavailable, with no observed phone approval.
 
 ## Root Cause Analysis
-Not established. The existing response intentionally merges several failures.
+Not established. A later user retry produced `vault channel exchange failed
+error=Timeout` at 17:42:24 Pacific on October 26. Its socket closed afterward.
+This rules out failure to reserve that attempt's channel but does not establish
+whether TLS completed. The existing response intentionally merges several failures.
 Connectivity alone does not prove an authenticated TLS exchange. Distinguish
 reservation failure from transport exchange failure before changing behavior.
 
@@ -32,6 +35,9 @@ payload, account, certificate, key or packet is logged. Do not add data-bearing
 fields to this diagnostic error without revisiting that guarantee. Response
 mapping, consent, deadlines and credential handling remain unchanged. Timing of
 failed attempts is observable to journal readers; payload logging is forbidden.
+Additional static markers identify opening-send completion, TLS authentication,
+and whether a failed receive occurred after the application request was queued.
+The boolean is a protocol stage, not proof that Android displayed a prompt.
 
 ## Traceability
 - Diagnostic source: `crates/syauth-presenced/src/vault_service.rs`.
