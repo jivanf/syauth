@@ -39,3 +39,13 @@ failed attempts is observable to journal readers; payload logging is forbidden.
   synthetic transport tests; full `make test` and `make lint` gates.
 - Root-cause regression test and fix: pending diagnostic evidence.
 - Journey: `specs/journeys/JOURNEY-S-022-persistent-vault.md` remains open.
+
+## Diagnostic Verification
+`make test` passed 596 tests with 19 gated skips. `make lint` passed its
+formatting/Clippy checks but failed on the existing unmaintained-dependency
+advisories RUSTSEC-2026-0370/0371/0372; no ignore was added. The release verifier
+built and was deployed from `f218e1a` after the observed request closed. The
+previous binary is retained under
+`/usr/local/libexec/syauth-diagnostic-rollback.aiSVuR0N/`. Service startup restored
+the vault listener and UID-1000 mode-0600 socket. This is diagnostic deployment,
+not evidence that the reported unlock failure is fixed.
