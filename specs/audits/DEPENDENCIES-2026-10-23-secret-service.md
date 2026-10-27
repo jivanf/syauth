@@ -60,6 +60,27 @@ isolated disposable put/get/remove tests. The GitHub checks query returned no
 check runs for that SHA; it supplies no passing CI evidence. No dependency or
 installed binary was changed by this recheck, and the lint gate remains open.
 
+### Isolated candidate probe — October 27
+
+Checked out the exact candidate SHA above in a separate temporary repository.
+`cargo test --features rt-tokio-crypto-rust --no-run` compiled its tests.
+A dedicated example using `blocking::SecretService::connect(EncryptionType::Dh)`
+passed create/read/update/delete against GNOME Keyring's memory-only `session`
+collection. The daemon ran on a new `dbus-run-session` bus with separate private
+XDG data/config/runtime directories; inherited keyring control and graphical
+display variables were removed. The process had a 30-second outer timeout and
+the daemon was terminated/reaped on exit. Only fixed synthetic values were used;
+the real desktop service and Bitwarden were not accessed.
+
+The reviewed session and formatting code retains `getrandom::fill` for DH
+private bytes and CBC IVs. The blocking wrappers delegate to the async API and
+propagate errors. These observations do not constitute a full cryptographic
+audit or prove syauth integration. The repository still pins 5.2.0 and denies
+unknown Git dependency sources. Adoption needs a reviewed reproducible source
+strategy, the actual syauth fallback tests against the isolated service, full
+workspace gates, and rebuilt deployment. No ignore or source-policy exception
+was added by the probe.
+
 Retain the current dependency gate without new ignore rules. A migration must
 use a maintained, reviewed implementation, preserve encrypted Secret Service
 sessions and the kernel-keyring-first fallback contract, and verify put/get/remove
