@@ -41,6 +41,28 @@ user's credential store.
 
 ## Required closure
 
+### Deployed host artifacts — October 27, 11:37 Pacific
+
+Release verifier and CLI rebuilt from `474a0ce` and installed root-owned 0755.
+Installed files match the build hashes:
+
+- verifier: `cc5b12721abbd28d14c224856891897d902e85f1f770e0611020088ad297a18e`
+- CLI: `99fa92c7d017bbcdfd56d8a23b14713554ea23734e050c17e2b6328f2eb5a25e`
+
+Previous binaries are retained in
+`/usr/local/libexec/syauth-zbus6-rollback.LJRZyH/`. No authentication connection
+was pending before replacement. The restarted service accepted GATT registration
+and started the vault listener; PAM directory/socket remained root 0700/0600,
+and vault directory/socket remained root 0755/user 0600. No enrollment, credential
+or PAM configuration was changed. This verifies deployment and startup, not a
+fresh biometric unlock or reboot acceptance. Android and the private Bitwarden
+native dependency graphs are separate artifacts and are not upgraded by this
+host dependency migration.
+
+The phone automatically reconnected after deployment. BlueZ acquired fresh PAM
+(`char0`) and vault (`char2`) notification channels at 11:37:24 Pacific, with
+MTU 517, without manual pairing or an authentication request.
+
 ### Workspace migration under verification
 
 The exact source revision is now vendored under `vendor/secret-service-6.0.0`
