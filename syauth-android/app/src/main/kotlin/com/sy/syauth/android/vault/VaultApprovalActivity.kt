@@ -32,10 +32,11 @@ class VaultApprovalActivity : FragmentActivity() {
                 UNWRAP -> keys.prepareDecrypt(current.keyAlias, request.payload.copyOfRange(0, NONCE_BYTES))
                 else -> error("Invalid vault operation")
             }
-            stage = "associated-data"
-            cipher.updateAAD(request.binding)
             stage = "biometric"
             VaultBiometricOperation.authorize(this, "Approve vault access", "${current.hostName} · ${current.accountName}", cipher)
+            // Keystore AAD updates use the operation and therefore require its auth token.
+            stage = "associated-data"
+            cipher.updateAAD(request.binding)
             stage = "cryptography"
             val result = if (request.kind.toInt() == WRAP) {
                 val encrypted = cipher.doFinal(request.payload)

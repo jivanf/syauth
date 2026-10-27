@@ -66,6 +66,17 @@ A reconnect after APK replacement returned reservation-unavailable despite
 successful CCCD callbacks; the verifier was restarted with no active request.
 Both approval completion and reconnect reliability remain acceptance gates.
 
+The next sequential probe (18:19:57 Pacific) returned denial with
+`Approval failed stage=cryptography type=IllegalBlockSizeException`. Production
+called `Cipher.updateAAD` before the per-operation biometric authorization,
+unlike the previously successful `VaultBiometricRoundTripTest`, which authorizes
+before updating AAD. Android's Keystore CipherSpi caches AAD operation errors
+and rethrows them from doFinal as IllegalBlockSizeException. The production
+ordering now matches that tested hardware sequence: prepare, authorize the same
+Cipher, update the unchanged binding, then doFinal. No key policy is weakened.
+Live verification of this correction is pending; the stage diagnostic alone
+does not prove the exception's underlying Keystore error code.
+
 ## Diagnostic Change
 Add warning events at the existing reservation and unavailable-exchange branches.
 Only the fieldless `VaultGattError` enum is formatted. No request, binding,
