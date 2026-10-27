@@ -66,6 +66,12 @@ pub const RUNTIME_SUBDIR: &str = "syauth";
 /// consistent across the lock path and the socket path.
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
+    /// Adapter lifecycle monitoring could not be established.
+    #[error("adapter monitor unavailable: {0}")]
+    AdapterMonitor(String),
+    /// GATT registrations are invalid after removal; systemd must reopen them.
+    #[error("Bluetooth adapter lost; restart required")]
+    AdapterLost,
     /// The pidfile lock could not be acquired (typed via `LockError`
     /// so the second-instance case is distinguishable from disk-full
     /// or permission denials).
@@ -222,6 +228,14 @@ pub async fn run(config: Config) -> Result<ShutdownReason, RunError> {
         "single-instance pidfile lock acquired"
     );
 
+    let adapter_lost = match config.peripheral_mode {
+        PeripheralMode::Real => Some(
+            syauth_transport::adapter_lifecycle::monitor(DEFAULT_ADAPTER_NAME.to_owned())
+                .await
+                .map_err(|error| RunError::AdapterMonitor(error.to_string()))?,
+        ),
+        PeripheralMode::Fake => None,
+    };
     let (orch_shutdown_tx, orch_shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     let (orch_task, reload_tx, orch_handle) = maybe_spawn_orchestrator(&config, orch_shutdown_rx).await;
 
@@ -243,7 +257,15 @@ pub async fn run(config: Config) -> Result<ShutdownReason, RunError> {
 
     let inotify_task = reload_tx.as_ref().map(|tx| spawn_inotify_watcher(&config.bonds_file, tx.clone()));
 
-    let reason = wait_for_reason(&mut sigterm, &mut sigint, &mut sighup, reload_tx.as_ref()).await;
+    let reason = tokio::select! {
+        reason = wait_for_reason(&mut sigterm, &mut sigint, &mut sighup, reload_tx.as_ref()) => Some(reason),
+        () = async {
+            match adapter_lost {
+                Some(monitor) => monitor.await,
+                None => std::future::pending::<()>().await,
+            }
+        } => None,
+    };
     tracing::info!(?reason, "shutdown signal received, draining");
     let _ = shutdown_tx.send(());
     let _ = orch_shutdown_tx.send(());
@@ -269,7 +291,7 @@ pub async fn run(config: Config) -> Result<ShutdownReason, RunError> {
     // F_OFD_SETLK lock and the pidfile is unlinked on the way out.
     drop(lock);
     tracing::info!("syauth-presenced stopped cleanly");
-    Ok(reason)
+    reason.ok_or(RunError::AdapterLost)
 }
 
 async fn wait_for_reason(

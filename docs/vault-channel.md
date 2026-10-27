@@ -3,14 +3,25 @@
 Current status (October 27): installed on the original Arch/Pixel setup, with
 real enrollment, desktop-process restart unlock and Firefox lock/phone unlock
 verified. Android `04d1a5e` repairs notification resubscription; host `474a0ce`
-passes the source maintenance gate and is deployed. Full computer/phone/browser
-restart, unlock after the latest reconnect/deployment, and replacement recovery
-remain acceptance gates. The sections below include historical implementation
+passes the source maintenance gate and is deployed. Phone and Firefox restarts,
+explicit cancellation, unanswered-request timeout, and a subsequent successful
+unlock have also passed on the installed builds. Full computer reboot (last),
+automatic adapter-reset recovery, and isolated replacement recovery remain
+acceptance gates. No spare phone is available; the user authorized isolated
+recovery tests without revoking the working Pixel. The sections below include historical implementation
 checkpoints; their earlier "not installed" statements describe those dates.
 This is an additive channel;
 the existing version-1 PAM frames must never carry vault secrets. In particular,
 `bond_key_from_pubkeys` derives its output from public inputs and is not an
 acceptable confidentiality key for this feature.
+
+Adapter removal invalidates BlueZ registrations. The verifier's lifecycle
+monitor drains requests and exits nonzero on a selected-adapter removal or
+appearance event, allowing systemd's existing restart policy to recreate them.
+Keep `Restart=on-failure` enabled. Recovery never approves a pending unlock;
+interrupted requests must fail and callers must initiate a fresh request.
+See [live recovery evidence](../specs/bugs/BUG-2026-10-27-le-establishment.md)
+for the distinction between deployed acceptance results and pending checks.
 
 Verification commands for the implemented prerequisites:
 

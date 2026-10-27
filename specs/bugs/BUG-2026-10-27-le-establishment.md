@@ -148,6 +148,24 @@ Verifier PID 796775 remained unchanged across cancellation, timeout, and this
 successful retry. Thus both negative outcomes released the channel for a later
 successful phone-approved unlock; neither required re-pairing or daemon restart.
 
+### Adapter lifetime repair
+
+A second controlled USB reset captured BlueZ `InterfacesRemoved` for
+`/org/bluez/hci0`, including Adapter1, GattManager1 and LEAdvertisingManager1.
+The daemon previously waited only for Unix shutdown signals, leaving its
+registrations stale after this event. The repair subscribes before GATT setup,
+drains the runtime when the selected adapter is removed or added (including
+late appearance), and exits with an error so the existing systemd
+Restart=on-failure policy recreates registrations. Other adapters are ignored;
+loss of the monitor stream fails closed. No authentication decision is cached
+or bypassed by recovery. The selected-adapter removal and late-add tests were
+observed failing before their respective implementation changes.
+
+Implementation: `crates/syauth-transport/src/adapter_lifecycle.rs` and
+`crates/syauth-presenced/src/runtime.rs`. Live automatic recovery remains to
+be verified after deployment; the initial radio-establishment failure is not
+claimed fixed by this lifecycle change.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.

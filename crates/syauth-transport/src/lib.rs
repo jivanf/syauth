@@ -31,6 +31,7 @@
 
 #![deny(missing_docs)]
 
+pub mod adapter_lifecycle;
 pub mod bluez;
 pub mod bluez_advertise;
 pub mod error;
