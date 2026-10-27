@@ -41,6 +41,25 @@ user's credential store.
 
 ## Required closure
 
+### October 27 upstream recheck
+
+`cargo search secret-service --limit 3` still reports released version 5.2.0.
+Upstream [PR 122](https://github.com/hwchen/secret-service-rs/pull/122) remains
+open at exact head `7a91b597904c1847f18a06b72a19ee8153e0a578`. Its current
+`src/blocking/mod.rs` retains `blocking::SecretService`, wrapping the async
+implementation with `zruntime::block_on`. Thus the PR description saying the
+blocking API is removed is not an accurate description of that head. The
+existing assessment's API concern must be checked against this source rather
+than treated as a permanent migration blocker.
+
+The candidate manifest uses zbus 6 with `default-rt` and `proxy`, plus zruntime
+0.2 with `helper`; its blocking `connect_with_existing` accepts an async
+`zbus::Connection`. Before adoption, review the complete pinned changes, runtime
+feature interaction and encrypted-session implementation, then compile and run
+isolated disposable put/get/remove tests. The GitHub checks query returned no
+check runs for that SHA; it supplies no passing CI evidence. No dependency or
+installed binary was changed by this recheck, and the lint gate remains open.
+
 Retain the current dependency gate without new ignore rules. A migration must
 use a maintained, reviewed implementation, preserve encrypted Secret Service
 sessions and the kernel-keyring-first fallback contract, and verify put/get/remove
