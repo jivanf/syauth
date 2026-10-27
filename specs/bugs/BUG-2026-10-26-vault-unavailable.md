@@ -98,6 +98,30 @@ Configured Bitwarden MCP exposes no desktop biometric-setting/enrollment operati
 do not substitute a browser, CLI, desktop automation or direct vault-state access.
 
 ## Diagnostic Change
+### Reconnect reproduction — 2026-10-27
+
+After the successful desktop and Firefox requests, a controlled transport-only
+disconnect reproduced the stale notification channel without another vault
+operation. No authentication request was pending. Verifier PID 247205 remained
+running throughout; enrollment and bond state were not changed.
+
+- `bluetoothctl disconnect 24:95:2F:DB:64:96` completed successfully.
+- Android recorded disconnection at 11:14:48 Pacific, its 15-second watchdog,
+  then reconnection at 11:15:04 and service discovery at 11:15:05.
+- Both Android CCCD writes reported status 0 at 11:15:05.
+- A system-bus monitor restricted to `GattCharacteristic1.AcquireNotify`,
+  started before disconnection, observed no replacement acquisition during
+  reconnection.
+- `ss -xnp` showed the same two verifier notification sockets, inodes 674853
+  and 672868, with peer inode 0 after reconnection (previously 674852 and
+  672867). Thus successful Android subscription callbacks did not restore
+  the underlying desktop notification channels.
+
+This identifies a subscription-lifecycle failure before TLS or biometric
+approval. It does not yet establish why BlueZ omits reacquisition or prove a
+fix. Next, test whether explicitly disabling then enabling the CCCD restores
+acquisition, retaining all enrollment, TLS, biometric and deadline checks.
+
 Add warning events at the existing reservation and unavailable-exchange branches.
 Only the fieldless `VaultGattError` enum is formatted. No request, binding,
 payload, account, certificate, key or packet is logged. Do not add data-bearing
