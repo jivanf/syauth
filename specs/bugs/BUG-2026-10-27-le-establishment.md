@@ -166,6 +166,18 @@ Implementation: `crates/syauth-transport/src/adapter_lifecycle.rs` and
 be verified after deployment; the initial radio-establishment failure is not
 claimed fixed by this lifecycle change.
 
+Deployment of `d3b922d` passed 601 Rust tests with 19 gated skips and `make lint`.
+The installed verifier SHA-256 is
+`d0993b592a3743eb75beecf1a0319990f94484e96598891b25893b5ac672cd9e`;
+the prior binary is retained in
+`/usr/local/libexec/syauth-adapter-rollback.R3vXTW/syauth-presenced`.
+At 12:22:32 a controlled adapter reset caused PID 1049762 to drain and exit 1.
+Systemd automatically restarted it as PID 1054381 at 12:22:35 (NRestarts=1).
+GATT, the vault listener, and one advertisement returned without a manual
+restart. This verifies automatic registration recovery. The phone continued
+reporting connection-establishment errors afterward, so end-to-end unlock
+following this reset is not yet verified.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
