@@ -1,6 +1,13 @@
 # S-022: persistent vault channel
 
-Status: implementation in progress, not installed. This is an additive channel;
+Current status (October 27): installed on the original Arch/Pixel setup, with
+real enrollment, desktop-process restart unlock and Firefox lock/phone unlock
+verified. Android `04d1a5e` repairs notification resubscription; host `474a0ce`
+passes the source maintenance gate and is deployed. Full computer/phone/browser
+restart, unlock after the latest reconnect/deployment, and replacement recovery
+remain acceptance gates. The sections below include historical implementation
+checkpoints; their earlier "not installed" statements describe those dates.
+This is an additive channel;
 the existing version-1 PAM frames must never carry vault secrets. In particular,
 `bond_key_from_pubkeys` derives its output from public inputs and is not an
 acceptable confidentiality key for this feature.

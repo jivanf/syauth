@@ -30,10 +30,13 @@ This protects against ordinary same-user malware replacing the verifier, malform
 
 Keep password authentication as the recovery path. Treat unexpected phone prompts as hostile. Revoke and re-pair after suspected root compromise or phone loss. The current root-owned disk key files are a target-host compromise risk; a keyring-backed migration remains a release-hardening item.
 
-## Persistent vault unlock (S-022, not enabled)
+## Persistent vault unlock (S-022, acceptance incomplete)
 
-The shared hybrid TLS policy and Android StrongBox key creator are implemented
-but are not wired to the BLE vault channel or Bitwarden. See
+The hybrid TLS, Android StrongBox approval, BLE channel and custom Bitwarden
+client are wired and installed on the original computer. Real desktop-process
+restart unlock and Firefox lock/biometric unlock passed on October 27. Full
+computer/phone/browser restart, updated unlock-after-reconnect and replacement
+recovery acceptance remain incomplete. See
 [`vault-channel.md`](vault-channel.md). Never send vault material in existing PAM
 frames or use the public-input `bond_key_from_pubkeys` output as an encryption
 secret. Do not persist an unprotected vault key through Bitwarden's upstream
@@ -83,10 +86,13 @@ the TLS identity; it still cannot export the vault hardware key or bypass its
 per-operation biometric policy through that identity alone. See DEV-007 and
 [the storage review](../specs/threat/THREAT-2026-10-23-phone-tls-storage.md).
 
-The Secret Service dependency maintenance gate remains open. The
+The source Secret Service maintenance gate now passes after the reviewed,
+vendored zbus 6 migration (`474a0ce`). The verifier and CLI were rebuilt and
+deployed with recorded hashes in the
 [migration assessment](../specs/audits/DEPENDENCIES-2026-10-23-secret-service.md)
-records the current upstream constraint and why the inspected synchronous
-alternative was rejected. No advisory suppression or fallback removal was added.
+which also records why the alternative synchronous crate was rejected. No
+advisory suppression or fallback removal was added. This is not a claim that
+all other artifacts or third-party dependencies have been upgraded.
 
 The S-022 coordinator checks the complete enrolled binding before presenting a
 hardware-biometric request. The non-exported approval screen receives only a
