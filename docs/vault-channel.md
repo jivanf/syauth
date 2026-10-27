@@ -18,6 +18,11 @@ acceptable confidentiality key for this feature.
 
 ### Isolated recovery evidence — October 27
 
+The user successfully unlocked the installed desktop app with the master
+password after an explicit UI lock, without a phone authorization request.
+This verifies conventional local fallback on the current installation; it does
+not establish account two-factor recovery on a new device.
+
 `VaultBiometricRoundTripTest#replacementKeyRejectsRetiredCiphertextAndAcceptsFreshData`
 passed on the Pixel with four genuine fingerprint approvals (`OK (1 test)`,
 10.939 seconds). It encrypts synthetic data, deletes its disposable old key,
