@@ -56,6 +56,16 @@ Full `make test`: 597 passed, 19 gated skips. Formatting/Clippy pass;
 post-restart probe returned unavailable while Android was reconnecting; it
 does not test the corrected write path. No successful unlock is claimed yet.
 
+At 18:14:55 Pacific the next internal probe sent OPEN and at 18:14:57 logged
+`vault TLS authenticated`; it returned status 1 (denied), zero payload bytes.
+This verifies the write-metadata fix on the live link, but exposes a subsequent
+phone approval failure. Android diagnostics in `909a884` log only a fixed stage
+and exception class, never exception messages, stack traces or request contents.
+The rebuilt APK passed its host tests and was installed without clearing data.
+A reconnect after APK replacement returned reservation-unavailable despite
+successful CCCD callbacks; the verifier was restarted with no active request.
+Both approval completion and reconnect reliability remain acceptance gates.
+
 ## Diagnostic Change
 Add warning events at the existing reservation and unavailable-exchange branches.
 Only the fieldless `VaultGattError` enum is formatted. No request, binding,
