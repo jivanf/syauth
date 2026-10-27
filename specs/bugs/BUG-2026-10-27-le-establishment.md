@@ -74,6 +74,25 @@ not recovered within the 20-second observation. The verifier was restarted to
 restore its registration. This adapter-reset recovery failure must be tested
 separately from notification resubscription and original link establishment.
 
+After the USB reset and verifier restart, the phone connected at 11:55:31 and
+completed service discovery plus all four CCCD reset/enable acknowledgements
+at 11:55:33. BlueZ reported one advertisement and Connected=true. This recovery
+sequence is evidence of restored service, not proof of the original root cause.
+
+Installed acceptance checks then passed without entering a master password:
+
+- Desktop process reopened locked with system authentication available. One UI
+  request at 11:55:59 authenticated TLS at 11:56:00; phone approval returned the
+  desktop to its Vault view. Android closed VaultApprovalActivity afterward.
+- Firefox extension was explicitly locked through its account menu, then
+  reopened. Its request at 11:57:35 authenticated TLS at 11:57:37. After phone
+  approval, reopening the extension showed its unlocked search/add interface.
+- Verification screenshots were limited to interface headers; no vault item
+  was opened. No re-pairing, enrollment replacement, or key extraction occurred.
+
+Full computer/browser/phone reboot and automatic adapter-reset recovery are not
+proved by these checks; S-022 remains incomplete.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
