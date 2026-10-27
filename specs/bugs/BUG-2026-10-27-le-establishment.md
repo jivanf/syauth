@@ -129,6 +129,17 @@ The subsequent intended denial test did not start a request: window focus and
 geometry changed during UI interaction. No denial success is claimed and no
 request was pending at that check. Coordinate the desktop UI before retrying.
 
+### Live explicit rejection
+
+After the user confirmed readiness, one Firefox request started at 12:08:04.560903
+and authenticated TLS at 12:08:05.420457. Android recorded biometric cancellation
+at 12:08:07.042 and the approval activity becoming invisible at 12:08:07.406.
+The request socket closed and the extension remained on its locked screen with
+the biometric button available. This verifies that explicit cancellation does
+not unlock the vault. A separate fresh request at 12:08:35 authenticated TLS at
+12:08:36, demonstrating that cancellation released the channel reservation;
+successful approval of that separate request is not established by this fact.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
