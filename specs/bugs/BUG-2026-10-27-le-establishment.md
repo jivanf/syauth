@@ -196,4 +196,6 @@ earlier intermittent radio-establishment errors or full computer-reboot recovery
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
-- No regression test or fixed-in commit exists yet.
+- The adapter-lifecycle repair is committed in `d3b922d`, with regression tests
+  and the live recovery evidence above. The initial radio-establishment cause
+  remains unresolved.

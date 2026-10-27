@@ -5,15 +5,37 @@ real enrollment, desktop-process restart unlock and Firefox lock/phone unlock
 verified. Android `04d1a5e` repairs notification resubscription; host `474a0ce`
 passes the source maintenance gate and is deployed. Phone and Firefox restarts,
 explicit cancellation, unanswered-request timeout, and a subsequent successful
-unlock have also passed on the installed builds. Full computer reboot (last),
-automatic adapter-reset recovery, and isolated replacement recovery remain
-acceptance gates. No spare phone is available; the user authorized isolated
+unlock have also passed on the installed builds. Automatic adapter-reset
+recovery followed by a successful Firefox unlock has passed. Isolated recovery
+checks below passed; full computer reboot (last) and the complete replacement
+provisioning workflow remain acceptance gates. No spare phone is available; the user authorized isolated
 recovery tests without revoking the working Pixel. The sections below include historical implementation
 checkpoints; their earlier "not installed" statements describe those dates.
 This is an additive channel;
 the existing version-1 PAM frames must never carry vault secrets. In particular,
 `bond_key_from_pubkeys` derives its output from public inputs and is not an
 acceptable confidentiality key for this feature.
+
+### Isolated recovery evidence — October 27
+
+`VaultBiometricRoundTripTest#replacementKeyRejectsRetiredCiphertextAndAcceptsFreshData`
+passed on the Pixel with four genuine fingerprint approvals (`OK (1 test)`,
+10.939 seconds). It encrypts synthetic data, deletes its disposable old key,
+checks that the missing key cannot be used, verifies that a replacement StrongBox
+key rejects the old ciphertext, then encrypts and decrypts fresh data with the
+replacement key. Both test aliases are deleted in `finally`. The working
+enrollment and its keys are not changed. This exercises replacement keys on one
+physical phone, not migration to a second phone or account recovery.
+
+The root-isolated tests `protected_bond_selection_rejects_unknown_revoked_and_public_files`
+and `response_review_binds_original_offer_and_current_confirmed_phone` also
+passed. Their temporary stores verify rejection of revoked/unknown peers,
+unsafe permissions, mismatched offers and host identities. They do not revoke
+the installed Pixel. `publication_requires_compared_record_and_refuses_existing_destination`
+also passed: publication requires the compared fingerprint and current valid
+bond, rejects symlinks and existing destinations, and creates root-only files.
+Android test APK assembly passed; the JVM test task remained
+up-to-date. Keep the full replacement-provisioning and computer-reboot gates open.
 
 Adapter removal invalidates BlueZ registrations. The verifier's lifecycle
 monitor drains requests and exits nonzero on a selected-adapter removal or
