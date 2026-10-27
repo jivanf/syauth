@@ -70,3 +70,11 @@ Rollback binary: `/usr/local/libexec/syauth-stage-rollback.8a56StPY/`.
 The listener restarted successfully; phone notification resubscription must be
 verified before the next manual vault request. No root cause or successful
 enrollment is claimed by this diagnostic-only change.
+
+Android numeric-write-status diagnostics from `011e395` passed all 173 host
+tests with `SYAUTH_NATIVE_TEST_ROOT` enabled (zero failures/skips). The APK was
+installed with `adb install -r`, retaining the existing enrollment, and the new
+process successfully completed both notification subscriptions. APK SHA-256:
+`5cf1f9168d8fdb19d9271cda8ed2356f2c1a7c7ad67c452852b6dd24753b975b`.
+The aggregate Rust lint gate remains failed only on the same three maintenance
+advisories. A fresh user-operated retry is required for the numeric status.
