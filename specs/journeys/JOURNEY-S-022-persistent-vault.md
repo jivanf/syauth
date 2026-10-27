@@ -25,8 +25,13 @@ drops their vault registration, retiring retained endpoints. On fresh startup,
 `PreparedVault::load` requires the exact enrolled identity in an active bond.
 Watcher failure falls back to SIGHUP, so recovery instructions must require
 observing reload or explicitly restarting the verifier, not merely saving the
-revoked record. Retiring/replacing the old confirmed enrollment, rejection of
-old ciphertext after replacement, and live recovery acceptance remain open.
+revoked record. The four-approval hardware test added in `f70997a` now verifies
+that a disposable replacement StrongBox key rejects old ciphertext and accepts
+freshly encrypted synthetic data, after deletion of the disposable original key.
+The working Pixel enrollment remains intact. Root-isolated confirmation and
+publication tests also passed. Retiring/replacing the installed confirmed
+enrollment and the complete recovery workflow remain open; this is not evidence
+of migration to a second physical phone. See `docs/vault-channel.md` for details.
 
 ### Durable-boundary fault injection
 
