@@ -178,6 +178,12 @@ restart. This verifies automatic registration recovery. The phone continued
 reporting connection-establishment errors afterward, so end-to-end unlock
 following this reset is not yet verified.
 
+The phone subsequently recovered without another service restart: connected at
+12:23:16, service discovery succeeded at 12:23:20, and all four CCCD writes were
+acknowledged by 12:23:20.997. Thus the complete transport recovered automatically
+after this controlled reset, although it took retries. A fresh biometric unlock
+over that recovered connection remains the next live acceptance check.
+
 - S-022 live reconnect and restart acceptance remains incomplete.
 - Earlier acknowledged-CCCD reset tests cover subscription renewal, not this
   controller-level establishment failure.
