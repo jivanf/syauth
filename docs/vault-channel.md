@@ -322,6 +322,14 @@ write-with-response `d433ae60-2d71-4a89-b060-b5b5e355a202`. No vault bytes enter
 the PAM characteristics. Negotiate ATT MTU 64 or greater before enabling this
 channel; each attribute value is at most `min(MTU - 3, 512)` bytes.
 
+BlueZ 5.87 omits `type` from local WriteValue callback options; bluer 0.17.4
+represents that absence as `Command`. Do not require `Request` in that metadata
+or infer the radio opcode from its default. Explicit Reliable metadata and
+prepare-authorization are rejected; the characteristic still advertises only
+write-with-response and Android uses WRITE_TYPE_DEFAULT. Transport metadata is
+not authentication: enrolled-link checks and mutual TLS remain mandatory before
+any biometric request or secret response.
+
 Each value is version (1 byte, value 1), kind (1), a fresh random nonzero
 transaction token (16), and sequence (4, big-endian), followed by payload.
 The header is 22 bytes. OPEN kind 0 has sequence 0 and no payload; it is sent

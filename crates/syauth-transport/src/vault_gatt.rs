@@ -347,7 +347,7 @@ impl VaultGatt {
                             validate_write(
                                 req.offset,
                                 req.prepare_authorize,
-                                req.op_type == WriteOp::Request,
+                                supported_write_type(req.op_type),
                                 req.mtu,
                                 bytes.len(),
                             )?;
@@ -370,6 +370,13 @@ impl VaultGatt {
             chars,
         )
     }
+}
+
+fn supported_write_type(op: WriteOp) -> bool {
+    // BlueZ 5.87 append_options omits "type"; bluer maps absence to Command.
+    // This metadata cannot prove the ATT opcode. Keep write-with-response flags,
+    // bounded frames, bonded-peer checks and mutual TLS as independent gates.
+    op != WriteOp::Reliable
 }
 
 fn validate_write(offset: u16, prepare: bool, request: bool, mtu: u16, size: usize) -> Result<(), ReqError> {
@@ -559,7 +566,13 @@ mod tests {
         assert_eq!(ingress.await.unwrap(), Err(ReqError::NotAuthorized));
     }
     #[test]
-    fn write_metadata_rejects_partial_unacknowledged_and_oversized_values() {
+    fn bluez_missing_write_type_is_not_a_reliable_write() {
+        assert!(validate_write(0, false, supported_write_type(WriteOp::default()), 64, 61).is_ok());
+        assert!(supported_write_type(WriteOp::Request));
+        assert!(!supported_write_type(WriteOp::Reliable));
+    }
+    #[test]
+    fn write_metadata_rejects_partial_unsupported_and_oversized_values() {
         assert!(validate_write(0, false, true, 64, 61).is_ok());
         for (offset, prepare, request, mtu, size) in [
             (1, false, true, 64, 23),

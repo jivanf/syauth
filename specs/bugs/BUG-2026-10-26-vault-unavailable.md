@@ -21,7 +21,7 @@ returns only the wrapped key to the desktop for persistent ciphertext storage.
 Desktop reports unavailable, with no observed phone approval.
 
 ## Root Cause Analysis
-Not established. A later user retry produced `vault channel exchange failed
+The initial cause was not established. A later user retry produced `vault channel exchange failed
 error=Timeout` at 17:42:24 Pacific on October 26. Its socket closed afterward.
 This rules out failure to reserve that attempt's channel but does not establish
 whether TLS completed. The existing response intentionally merges several failures.
@@ -33,6 +33,28 @@ inside the biometric UI. A failed vault characteristic write now records only
 its numeric Android GATT status before the existing recovery path runs.
 Connectivity alone does not prove an authenticated TLS exchange. Distinguish
 reservation failure from transport exchange failure before changing behavior.
+
+Internal disposable-data probes reproduced Android GATT status 6 and the verifier
+marker `vault write operation rejected prepare=false request=false` before TLS.
+BlueZ 5.87 `src/gatt-database.c:append_options` omits the `type` option for local
+WriteValue callbacks. bluer 0.17.4 defaults that absent field to `WriteOp::Command`.
+Requiring `Request` therefore rejects normal Android WRITE_TYPE_DEFAULT traffic.
+Source: https://github.com/bluez/bluez/blob/5.87/src/gatt-database.c#L2225-L2259
+
+The regression test `bluez_missing_write_type_is_not_a_reliable_write` failed
+with the previous predicate. The corrected predicate rejects explicit Reliable
+metadata but tolerates the default. This field does not attest the actual ATT
+opcode; the write-with-response characteristic and Android write mode remain
+unchanged. Offset, prepare-authorization, size, MTU, bounded queues, peer/epoch,
+mutual hybrid TLS, enrollment binding and fresh hardware biometrics remain gates.
+No vault data is used in these probes. Live verification remains required.
+
+The corrected verifier release was deployed with rollback at
+`/usr/local/libexec/syauth-stage-rollback.8a56StPY/syauth-presenced.abadbc3`.
+Full `make test`: 597 passed, 19 gated skips. Formatting/Clippy pass;
+`make lint` still fails the three recorded maintenance advisories. The first
+post-restart probe returned unavailable while Android was reconnecting; it
+does not test the corrected write path. No successful unlock is claimed yet.
 
 ## Diagnostic Change
 Add warning events at the existing reservation and unavailable-exchange branches.
