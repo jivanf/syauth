@@ -144,6 +144,7 @@ public class PersistentGattClient internal constructor(
     private val onChallenge: (peerId: String, frameBytes: ByteArray) -> Unit,
     private val gattOpener: GattOpener,
     private val operations: GattOperations = AndroidGattOperations,
+    private val onReadinessChanged: (GattReadiness) -> Unit = GattReadinessMonitor::update,
 ) {
 
     /**
@@ -202,6 +203,7 @@ public class PersistentGattClient internal constructor(
                     vaultValueLimit = negotiatedValueLimit
                     vaultConfiguring.set(false)
                     vaultListener?.onReady(vaultValueLimit)
+                    onReadinessChanged(GattReadiness.READY)
                 })
             })
         })
@@ -285,15 +287,18 @@ public class PersistentGattClient internal constructor(
     private fun startWithMode(autoConnect: Boolean) {
         stopped.set(false)
         if (gatt.get() != null) return
+        onReadinessChanged(GattReadiness.CONNECTING)
         operationQueue.reset()
         val device = runCatching { adapter.getRemoteDevice(deviceMac) }.getOrNull()
         if (device == null) {
+            onReadinessChanged(GattReadiness.DISCONNECTED)
             Log.w(PERSISTENT_GATT_LOG_TAG, "start: getRemoteDevice($deviceMac) null")
             return
         }
         Log.i(PERSISTENT_GATT_LOG_TAG, "start: opening autoConnect=$autoConnect to $deviceMac")
         val handle = gattOpener.open(device, autoConnect, gattCallback)
         if (handle == null) {
+            onReadinessChanged(GattReadiness.DISCONNECTED)
             Log.w(PERSISTENT_GATT_LOG_TAG, "start: connectGatt returned null")
             reconnectHandler.removeCallbacks(reconnectRunnable)
             reconnectHandler.postDelayed(reconnectRunnable, RECONNECT_INTERVAL_MS)
@@ -321,6 +326,7 @@ public class PersistentGattClient internal constructor(
      */
     public fun stop() {
         stopped.set(true)
+        onReadinessChanged(GattReadiness.DISCONNECTED)
         invalidateVault()
         operationQueue.shutdown()
         reconnectHandler.removeCallbacks(reconnectRunnable)
@@ -348,6 +354,7 @@ public class PersistentGattClient internal constructor(
      * call whether or not the client was previously started.
      */
     public fun forceReconnect() {
+        onReadinessChanged(GattReadiness.CONNECTING)
         invalidateVault()
         operationQueue.shutdown()
         Log.i(PERSISTENT_GATT_LOG_TAG, "forceReconnect: tearing down stale GATT")
@@ -432,6 +439,7 @@ public class PersistentGattClient internal constructor(
             Log.i(PERSISTENT_GATT_LOG_TAG, "conn state status=$status new=$newState")
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
+                    onReadinessChanged(GattReadiness.DISCOVERING)
                     invalidateVault()
                     operationQueue.reset()
                     // Cancel any pending reconnect watchdog — we are
@@ -451,6 +459,7 @@ public class PersistentGattClient internal constructor(
                     g.discoverServices()
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
+                    onReadinessChanged(GattReadiness.DISCONNECTED)
                     invalidateVault()
                     operationQueue.shutdown()
                     // Arm the watchdog. autoConnect=true alone is too lazy
@@ -473,7 +482,12 @@ public class PersistentGattClient internal constructor(
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            if (gatt.get() !== g || status != BluetoothGatt.GATT_SUCCESS) return
+            if (gatt.get() !== g) return
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                onReadinessChanged(GattReadiness.DISCONNECTED)
+                return
+            }
+            onReadinessChanged(GattReadiness.SUBSCRIBING)
             Log.i(PERSISTENT_GATT_LOG_TAG, "services discovered status=$status n=${g.services.size}")
             val challenge = findCharacteristic(g, SYAUTH_CHALLENGE_CHAR_UUID)
             if (challenge == null) {

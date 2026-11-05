@@ -118,6 +118,8 @@ import com.sy.syauth.android.pair.impl.InlineExecutor
 import com.sy.syauth.android.pair.impl.RealPairBackend
 import com.sy.syauth.android.pair.impl.ReflectionBondRemover
 import com.sy.syauth.android.pair.impl.UniffiOobCalculator
+import com.sy.syauth.android.bg.GattReadiness
+import com.sy.syauth.android.bg.GattReadinessMonitor
 import uniffi.syauth_mobile.oobCodeForBond
 
 /**
@@ -144,7 +146,12 @@ const val HOME_BLUETOOTH_STATUS_TAG: String = "syauth.home.bluetooth-status"
 
 internal const val BLUETOOTH_OFF_MESSAGE: String =
     "Bluetooth is off. Turn it on to receive approval requests."
-internal const val BLUETOOTH_ON_MESSAGE: String = "Bluetooth is on. Ready for approval requests."
+internal const val BLUETOOTH_DISCONNECTED_MESSAGE: String =
+    "Bluetooth is on, but syauth is not connected. Retrying automatically."
+internal const val BLUETOOTH_CONNECTING_MESSAGE: String = "Connecting to syauth…"
+internal const val BLUETOOTH_SUBSCRIBING_MESSAGE: String = "Connected. Subscribing to approval requests…"
+internal const val BLUETOOTH_READY_MESSAGE: String =
+    "Connected and subscribed. Ready for approval requests."
 
 // Bond store filename comes from `BondStore.BOND_RECORD_FILE_NAME` so this
 // route never duplicates the literal.
@@ -294,8 +301,13 @@ class MainActivity : FragmentActivity() {
             if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
             val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
             bluetoothEnabled.value = state == BluetoothAdapter.STATE_ON
-            if (state == BluetoothAdapter.STATE_ON && bondRecord.value != null) {
+            if (state != BluetoothAdapter.STATE_ON) {
+                GattReadinessMonitor.update(GattReadiness.DISCONNECTED)
+            }
+            val record = bondRecord.value
+            if (state == BluetoothAdapter.STATE_ON && record != null) {
                 startSyauthCompanionForegroundService()
+                PersistentGattClientRegistry.lookup(record.peerId)?.forceReconnect()
             }
         }
     }
@@ -597,6 +609,7 @@ class MainActivity : FragmentActivity() {
         // paired), the path stays idle — the toast above prompts the
         // user to pair first.
         setContent {
+            val gattReadiness by GattReadinessMonitor.state.collectAsState()
             SyauthTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -607,6 +620,7 @@ class MainActivity : FragmentActivity() {
                         approvePayload = approvePayload.value,
                         bondRecord = bondRecord.value,
                         bluetoothEnabled = bluetoothEnabled.value,
+                        gattReadiness = gattReadiness,
                         cdmPairScanner = cdmPairScanner,
                         onRevoke = ::onBondRevokeTapped,
                     )
@@ -618,6 +632,9 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         bluetoothEnabled.value = readBluetoothEnabled()
+        if (!bluetoothEnabled.value) {
+            GattReadinessMonitor.update(GattReadiness.DISCONNECTED)
+        }
         if (!bluetoothReceiverRegistered) {
             ContextCompat.registerReceiver(
                 this,
@@ -687,6 +704,7 @@ private fun SyauthApp(
     approvePayload: ApprovePayload?,
     bondRecord: BondRecord?,
     bluetoothEnabled: Boolean,
+    gattReadiness: GattReadiness,
     cdmPairScanner: AndroidCdmPairCompanionScanner?,
     onRevoke: () -> Unit,
 ) {
@@ -711,6 +729,7 @@ private fun SyauthApp(
                 bondRecord = bondRecord,
                 pairedAtMillis = pairedAtMillis,
                 bluetoothEnabled = bluetoothEnabled,
+                gattReadiness = gattReadiness,
                 onPairTapped = { navController.navigate(NavRoutes.PAIR) },
                 onRevokeTapped = onRevoke,
                 onDiagnosticTapped = { navController.navigate(NavRoutes.DIAGNOSTIC) },
@@ -919,6 +938,7 @@ private fun HomeRoute(
     bondRecord: BondRecord?,
     pairedAtMillis: Long,
     bluetoothEnabled: Boolean,
+    gattReadiness: GattReadiness,
     onPairTapped: () -> Unit,
     onRevokeTapped: () -> Unit,
     onDiagnosticTapped: () -> Unit,
@@ -950,6 +970,7 @@ private fun HomeRoute(
                     bondRecord = bondRecord,
                     pairedAtMillis = pairedAtMillis,
                     bluetoothEnabled = bluetoothEnabled,
+                    gattReadiness = gattReadiness,
                     onRepairTapped = onPairTapped,
                     onRevokeTapped = { revokeDialogState.value = true },
                 )
@@ -1001,6 +1022,7 @@ private fun PairedHomeBody(
     bondRecord: BondRecord,
     pairedAtMillis: Long,
     bluetoothEnabled: Boolean,
+    gattReadiness: GattReadiness,
     onRepairTapped: () -> Unit,
     onRevokeTapped: () -> Unit,
 ) {
@@ -1014,8 +1036,12 @@ private fun PairedHomeBody(
     }
     Spacer(modifier = Modifier.height(12.dp))
     Text(
-        text = bluetoothStatusMessage(bluetoothEnabled),
-        color = if (bluetoothEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        text = bluetoothStatusMessage(bluetoothEnabled, gattReadiness),
+        color = if (bluetoothEnabled && gattReadiness == GattReadiness.READY) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.error
+        },
         modifier = Modifier.semantics { testTag = HOME_BLUETOOTH_STATUS_TAG },
     )
     Spacer(modifier = Modifier.height(24.dp))
@@ -1040,8 +1066,17 @@ private fun PairedHomeBody(
     }
 }
 
-internal fun bluetoothStatusMessage(enabled: Boolean): String =
-    if (enabled) BLUETOOTH_ON_MESSAGE else BLUETOOTH_OFF_MESSAGE
+internal fun bluetoothStatusMessage(
+    enabled: Boolean,
+    readiness: GattReadiness = GattReadinessMonitor.state.value,
+): String = when {
+    !enabled -> BLUETOOTH_OFF_MESSAGE
+    readiness == GattReadiness.READY -> BLUETOOTH_READY_MESSAGE
+    readiness == GattReadiness.SUBSCRIBING -> BLUETOOTH_SUBSCRIBING_MESSAGE
+    readiness == GattReadiness.CONNECTING || readiness == GattReadiness.DISCOVERING ->
+        BLUETOOTH_CONNECTING_MESSAGE
+    else -> BLUETOOTH_DISCONNECTED_MESSAGE
+}
 
 /**
  * Truncate the BLAKE3-derived 32-char `peer_id` to its first
