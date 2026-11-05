@@ -167,6 +167,7 @@ public class PersistentGattClient internal constructor(
     )
 
     private val gatt: AtomicReference<BluetoothGatt?> = AtomicReference(null)
+    private val establishedLinkSeen: AtomicBoolean = AtomicBoolean(false)
     @Volatile private var vaultListener: VaultGattListener? = null
     @Volatile private var vaultValueLimit = 0
     @Volatile private var negotiatedValueLimit = 0
@@ -326,6 +327,7 @@ public class PersistentGattClient internal constructor(
      */
     public fun stop() {
         stopped.set(true)
+        establishedLinkSeen.set(false)
         onReadinessChanged(GattReadiness.DISCONNECTED)
         invalidateVault()
         operationQueue.shutdown()
@@ -439,6 +441,7 @@ public class PersistentGattClient internal constructor(
             Log.i(PERSISTENT_GATT_LOG_TAG, "conn state status=$status new=$newState")
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
+                    establishedLinkSeen.set(true)
                     onReadinessChanged(GattReadiness.DISCOVERING)
                     invalidateVault()
                     operationQueue.reset()
@@ -470,12 +473,17 @@ public class PersistentGattClient internal constructor(
                     // deterministic recovery window once the peer is back
                     // in range. Cancelled on STATE_CONNECTED above.
                     if (!stopped.get()) {
+                        val retryDelay = if (establishedLinkSeen.get()) {
+                            ESTABLISHED_LINK_RETRY_MS
+                        } else {
+                            RECONNECT_INTERVAL_MS
+                        }
                         Log.i(
                             PERSISTENT_GATT_LOG_TAG,
-                            "conn state: disconnected; scheduling watchdog in ${RECONNECT_INTERVAL_MS}ms"
+                            "conn state: disconnected; scheduling watchdog in ${retryDelay}ms"
                         )
                         reconnectHandler.removeCallbacks(reconnectRunnable)
-                        reconnectHandler.postDelayed(reconnectRunnable, RECONNECT_INTERVAL_MS)
+                        reconnectHandler.postDelayed(reconnectRunnable, retryDelay)
                     }
                 }
             }
@@ -586,6 +594,9 @@ public class PersistentGattClient internal constructor(
          * non-zero radio cost).
          */
         internal const val RECONNECT_INTERVAL_MS: Long = 15_000L
+
+        /** Fast retry after a link that was previously established is lost. */
+        internal const val ESTABLISHED_LINK_RETRY_MS: Long = 1_000L
 
         /**
          * The `autoConnect` flag the production code always passes

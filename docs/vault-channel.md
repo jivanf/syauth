@@ -85,7 +85,11 @@ up-to-date. Keep the full replacement-provisioning and computer-reboot gates ope
 Adapter removal invalidates BlueZ registrations. The verifier's lifecycle
 monitor drains requests and exits nonzero on a selected-adapter removal or
 appearance event, allowing systemd's existing restart policy to recreate them.
-Keep `Restart=on-failure` enabled. Recovery never approves a pending unlock;
+The installed unit also uses `PartOf=bluetooth.service`, so an explicit or
+automatic BlueZ restart restarts the verifier in the same transaction. Keep
+`Restart=on-failure` enabled. Android retries one second after an established
+link drops, then retains the periodic reconnect cadence until GATT discovery
+and notification subscription are ready. Recovery never approves a pending unlock;
 interrupted requests must fail and callers must initiate a fresh request.
 See [live recovery evidence](../specs/bugs/BUG-2026-10-27-le-establishment.md)
 for the distinction between deployed acceptance results and pending checks.

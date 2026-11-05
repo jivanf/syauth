@@ -303,6 +303,15 @@ mod tests {
     }
 
     #[test]
+    fn bundled_unit_restarts_with_bluetooth_service() {
+        assert!(
+            SYSTEMD_USER_UNIT_BUNDLED.contains("PartOf=bluetooth.service"),
+            "BlueZ restart must restart the verifier and rebuild GATT registrations",
+        );
+        assert!(SYSTEMD_USER_UNIT_BUNDLED.contains("Restart=on-failure"));
+    }
+
+    #[test]
     fn resolve_unit_dir_honors_override() {
         let dir = tempfile::tempdir().expect("tmpdir");
         let got = resolve_unit_dir(Some(dir.path())).expect("resolve");

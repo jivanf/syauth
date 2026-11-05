@@ -391,6 +391,33 @@ class PersistentGattClientTest {
     }
 
     @Test
+    fun established_link_loss_retries_before_periodic_watchdog() {
+        val handle = newShadowGatt()
+        val opener = RecordingOpener(handle)
+        val client = PersistentGattClient(
+            context = ctx(),
+            adapter = BluetoothAdapter.getDefaultAdapter(),
+            peerId = TEST_PEER_ID,
+            deviceMac = TEST_DEVICE_MAC,
+            onChallenge = { _, _ -> },
+            gattOpener = opener,
+        )
+
+        client.start()
+        val callback = opener.lastCallback!!
+        callback.onConnectionStateChange(handle, 0, BluetoothProfile.STATE_CONNECTED)
+        callback.onConnectionStateChange(handle, 0, BluetoothProfile.STATE_DISCONNECTED)
+
+        shadowOf(Looper.getMainLooper()).idleFor(
+            PersistentGattClient.ESTABLISHED_LINK_RETRY_MS,
+            TimeUnit.MILLISECONDS,
+        )
+
+        assertEquals("an established link loss retries immediately", 2, opener.openCalls)
+        assertEquals(listOf(true, false), opener.autoConnectCalls)
+    }
+
+    @Test
     fun on_services_discovered_subscribes_via_cccd() {
         val handle = newShadowGatt()
         val opener = RecordingOpener(handle)

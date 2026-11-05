@@ -12,9 +12,10 @@
 
 [Unit]
 Description=syauth phone-as-key presence daemon
-Documentation=https://github.com/sy/syauth specs/unlock-proximity/SPEC.md
+Documentation=https://github.com/sy/syauth
 After=bluetooth.service
 Wants=bluetooth.service
+PartOf=bluetooth.service
 
 [Service]
 Type=simple
