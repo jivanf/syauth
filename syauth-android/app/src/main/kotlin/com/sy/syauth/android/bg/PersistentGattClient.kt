@@ -270,7 +270,7 @@ public class PersistentGattClient internal constructor(
             if (stopped.get()) return
             Log.i(
                 PERSISTENT_GATT_LOG_TAG,
-                "watchdog: still disconnected after ${RECONNECT_INTERVAL_MS}ms — forcing reconnect"
+                "watchdog: still disconnected — forcing reconnect"
             )
             forceReconnect()
         }
