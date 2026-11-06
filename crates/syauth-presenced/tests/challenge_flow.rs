@@ -34,8 +34,8 @@ use syauth_core::{
     peer_id_from_pubkey, sign_frame,
 };
 use syauth_presenced::{
-    AuditLog, ChallengeOutcome, DEFAULT_AUTH_TIMEOUT, OUTCOME_REASON_BAD_SIGNATURE, OUTCOME_REASON_OK, OUTCOME_REASON_RESPONSE_TIMEOUT,
-    Orchestrator,
+    AuditLog, CHALLENGE_RETRY_INTERVAL, ChallengeOutcome, DEFAULT_AUTH_TIMEOUT, OUTCOME_REASON_BAD_SIGNATURE, OUTCOME_REASON_OK,
+    OUTCOME_REASON_RESPONSE_TIMEOUT, Orchestrator,
 };
 use syauth_transport::{BOND_KEY_BYTES, FakePeripheral, Peripheral};
 use tempfile::TempDir;
@@ -223,6 +223,31 @@ async fn issues_challenge_drives_notify_then_awaits_response() {
     // Audit file recorded exactly one Ok line.
     assert_eq!(count_lines(&audit_path), 1);
     assert_eq!(outcome_columns(&audit_path), vec![OUTCOME_REASON_OK.to_owned()]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn pending_challenge_retries_same_frame_and_accepts_late_response() {
+    let signing_key = SigningKey::from_bytes(&SIGNING_KEY_SEED);
+    let bond = fixture_bond(&signing_key);
+    let td = TempDir::new().expect("tempdir");
+    let (audit_log, _audit_path) = open_audit_log(&td);
+    let fake = FakePeripheral::new();
+    let orchestrator = build_orchestrator(fake.clone(), bond.clone(), audit_log).await;
+
+    let orchestrator_clone = Arc::clone(&orchestrator);
+    let peer_id = bond.peer_id.clone();
+    let task = tokio::spawn(async move { orchestrator_clone.issue_challenge(&peer_id, CHALLENGE_RETRY_INTERVAL * 3).await });
+    tokio::task::yield_now().await;
+    tokio::time::advance(CHALLENGE_RETRY_INTERVAL).await;
+    tokio::task::yield_now().await;
+
+    let calls = fake.notify_calls();
+    assert!(calls.len() >= 2, "expected a retry, got {calls:?}");
+    assert_eq!(calls[0].1, calls[1].1, "retry must reuse the authenticated frame");
+    fake.inject_response(&bond.peer_id, sign_notified_challenge(&calls[0].1, &signing_key));
+    tokio::task::yield_now().await;
+
+    assert!(matches!(task.await.expect("challenge task"), ChallengeOutcome::Ok { .. }));
 }
 
 #[tokio::test(start_paused = true)]

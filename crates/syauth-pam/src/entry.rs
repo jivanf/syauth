@@ -26,6 +26,24 @@ use syslog::{Facility, Formatter3164};
 
 use crate::{auth, config::Config};
 
+const PAM_TEXT_INFO: c_int = 4;
+
+#[link(name = "pam")]
+unsafe extern "C" {
+    fn pam_prompt(pamh: *mut c_void, style: c_int, response: *mut *mut c_char, format: *const c_char, ...) -> c_int;
+}
+
+fn show_status(pamh: *mut c_void, message: &str) {
+    let Ok(message) = std::ffi::CString::new(message) else {
+        return;
+    };
+    // SAFETY: `pamh` is the live handle supplied by libpam, the format string
+    // is static, and `message` remains alive for the duration of the call.
+    unsafe {
+        pam_prompt(pamh, PAM_TEXT_INFO, std::ptr::null_mut(), c"%s".as_ptr(), message.as_ptr());
+    }
+}
+
 // -----------------------------------------------------------------------------
 // PAM return-code constants
 // -----------------------------------------------------------------------------
@@ -168,7 +186,7 @@ where
 /// In the S-008 stub we read neither pointer; the parameters exist to match
 /// the ABI signature.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pam_sm_authenticate(_pamh: *mut c_void, _flags: c_int, argc: c_int, argv: *const *const c_char) -> c_int {
+pub unsafe extern "C" fn pam_sm_authenticate(pamh: *mut c_void, _flags: c_int, argc: c_int, argv: *const *const c_char) -> c_int {
     run_entry(|| {
         // SAFETY: libpam guarantees `argv` is either null or points
         // to `argc` valid `*const c_char` entries. The helper
@@ -178,7 +196,10 @@ pub unsafe extern "C" fn pam_sm_authenticate(_pamh: *mut c_void, _flags: c_int, 
         let argv_strings = unsafe { collect_pam_argv(argc, argv) };
         let argv_refs: Vec<&str> = argv_strings.iter().map(String::as_str).collect();
         let cfg = Config::from_pam_argv(&argv_refs);
-        let outcome = auth::authenticate(&cfg);
+        let outcome = auth::authenticate_with_status(&cfg, |message| show_status(pamh, message));
+        if matches!(outcome, auth::AuthOutcome::AuthInfoUnavail { .. }) {
+            show_status(pamh, "Phone authentication unavailable. Trying password...");
+        }
         log_info(&format!(
             "syauth: unlock {} reason={} peer_id={}",
             if outcome.is_success() { "success" } else { "denied" },

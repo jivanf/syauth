@@ -202,6 +202,10 @@ pub trait Peripheral: Send + Sync {
     /// added.
     async fn notify_challenge(&self, peer_id: &str, frame: &[u8]) -> Result<(), PeripheralError>;
 
+    /// Re-send the current challenge without discarding a response that may
+    /// have arrived between the previous wait slice and this retry.
+    async fn retry_challenge(&self, peer_id: &str, frame: &[u8]) -> Result<(), PeripheralError>;
+
     /// Await a single GATT-write on the per-peer response
     /// characteristic, returning the buffered bytes. Returns
     /// [`PeripheralError::ResponseTimeout`] if `deadline` elapses
@@ -331,6 +335,61 @@ pub struct PersistentPeripheral {
 }
 
 impl PersistentPeripheral {
+    async fn write_challenge(&self, peer_id: &str, frame: &[u8], drain_stale: bool) -> Result<(), PeripheralError> {
+        let peers = self.peers.lock().await;
+        let peer = peers.get(peer_id).ok_or_else(|| PeripheralError::UnknownPeer {
+            peer_id: peer_id.to_owned(),
+        })?;
+        let notifier_slot = peer.notifier_slot.clone();
+        if drain_stale {
+            let mut rx = peer.response_rx.lock().await;
+            while rx.try_recv().is_ok() {}
+        }
+        drop(peers);
+        self.write_challenge_notification(peer_id, frame, notifier_slot).await
+    }
+
+    async fn write_challenge_notification(
+        &self,
+        peer_id: &str,
+        frame: &[u8],
+        notifier_slot: Arc<Mutex<Option<CharacteristicWriter>>>,
+    ) -> Result<(), PeripheralError> {
+        let mut slot = notifier_slot.lock().await;
+        let Some(writer) = slot.as_mut() else {
+            tracing::warn!(target: "syauth_transport", peer_id=%peer_id, "notify_challenge: notifier_slot=None — phone never subscribed (or task missed event)");
+            return Err(PeripheralError::Backend {
+                reason: format!("no active GATT subscription for peer_id={peer_id}"),
+            });
+        };
+        use tokio::io::AsyncWriteExt;
+        tracing::info!(target: "syauth_transport", peer_id=%peer_id, bytes=frame.len(), "notify_challenge: writing frame");
+        match writer.write_all(frame).await {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                tracing::warn!(
+                    target: "syauth_transport",
+                    peer_id = %peer_id,
+                    error = %err,
+                    "notify_challenge: cached writer dead — rebuilding GATT application"
+                );
+                *slot = None;
+                drop(slot);
+                if let Err(rebuild_err) = self.rebuild_peer_registration(peer_id).await {
+                    tracing::warn!(
+                        target: "syauth_transport",
+                        peer_id = %peer_id,
+                        error = %rebuild_err,
+                        "notify_challenge recovery: rebuild_peer_registration failed"
+                    );
+                }
+                Err(PeripheralError::Backend {
+                    reason: format!("notify_challenge write: {err}"),
+                })
+            }
+        }
+    }
+
     /// Open with vault characteristics restricted to a confirmed enrolled peer.
     /// Inputs must come from validated root-owned enrollment, not radio discovery.
     pub async fn new_with_vault(
@@ -1006,73 +1065,11 @@ impl Peripheral for PersistentPeripheral {
     }
 
     async fn notify_challenge(&self, peer_id: &str, frame: &[u8]) -> Result<(), PeripheralError> {
-        let peers = self.peers.lock().await;
-        let peer = peers.get(peer_id).ok_or_else(|| PeripheralError::UnknownPeer {
-            peer_id: peer_id.to_owned(),
-        })?;
-        let notifier_slot = peer.notifier_slot.clone();
-        // Drain any stale response from a previous timed-out challenge.
-        // Without this, the next wait_for_response would grab the old
-        // bytes and verify them against the new nonce → bad-signature.
-        {
-            let mut rx = peer.response_rx.lock().await;
-            while rx.try_recv().is_ok() {}
-        }
-        drop(peers);
-        let mut slot = notifier_slot.lock().await;
-        let Some(writer) = slot.as_mut() else {
-            tracing::warn!(target: "syauth_transport", peer_id=%peer_id, "notify_challenge: notifier_slot=None — phone never subscribed (or task missed event)");
-            return Err(PeripheralError::Backend {
-                reason: format!("no active GATT subscription for peer_id={peer_id}"),
-            });
-        };
-        use tokio::io::AsyncWriteExt;
-        tracing::info!(target: "syauth_transport", peer_id=%peer_id, bytes=frame.len(), "notify_challenge: writing frame");
-        match writer.write_all(frame).await {
-            Ok(()) => Ok(()),
-            Err(err) => {
-                // The cached BlueZ CharacteristicWriter is dead — the phone's
-                // CCCD subscription went stale (out-of-range, suspend/resume,
-                // app restart, radio glitch). Field testing showed that
-                // simply Device::disconnect()ing the LE link is NOT enough:
-                // BlueZ keeps the per-characteristic subscription state across
-                // link transitions, so when the phone reconnects and writes
-                // CCCD again, BlueZ silently merges that into the existing
-                // subscription and never emits a fresh
-                // `CharacteristicControlEvent::Notify` to our application.
-                // The cached writer in `notifier_slot` stays dead forever
-                // until the daemon restarts.
-                //
-                // Real recovery: unregister and re-register the entire
-                // per-peer application via `rebuild_peer_registration`.
-                // bluer issues `UnregisterApplication` on `ApplicationHandle`
-                // drop, which discards BlueZ's subscription state. The fresh
-                // registration's chal_control stream then emits `Notify` the
-                // first time the (kicked) phone re-subscribes against it.
-                // This call still fails (FIDO takes over once), but the
-                // next challenge after the phone watchdog reconnects lands
-                // on a healthy writer.
-                tracing::warn!(
-                    target: "syauth_transport",
-                    peer_id = %peer_id,
-                    error = %err,
-                    "notify_challenge: cached writer dead — rebuilding GATT application"
-                );
-                *slot = None;
-                drop(slot);
-                if let Err(rebuild_err) = self.rebuild_peer_registration(peer_id).await {
-                    tracing::warn!(
-                        target: "syauth_transport",
-                        peer_id = %peer_id,
-                        error = %rebuild_err,
-                        "notify_challenge recovery: rebuild_peer_registration failed"
-                    );
-                }
-                Err(PeripheralError::Backend {
-                    reason: format!("notify_challenge write: {err}"),
-                })
-            }
-        }
+        self.write_challenge(peer_id, frame, true).await
+    }
+
+    async fn retry_challenge(&self, peer_id: &str, frame: &[u8]) -> Result<(), PeripheralError> {
+        self.write_challenge(peer_id, frame, false).await
     }
 
     async fn wait_for_response(&self, peer_id: &str, deadline: Duration) -> Result<Vec<u8>, PeripheralError> {
@@ -1261,6 +1258,10 @@ impl Peripheral for FakePeripheral {
         }
         state.notify_calls.push((peer_id.to_owned(), frame.to_vec()));
         Ok(())
+    }
+
+    async fn retry_challenge(&self, peer_id: &str, frame: &[u8]) -> Result<(), PeripheralError> {
+        self.notify_challenge(peer_id, frame).await
     }
 
     async fn wait_for_response(&self, peer_id: &str, deadline: Duration) -> Result<Vec<u8>, PeripheralError> {

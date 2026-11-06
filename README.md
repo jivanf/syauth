@@ -129,6 +129,17 @@ Defaults: `--control sufficient` and `--module-args timeout=8000`.
 The tool writes a `.bak` snapshot per service, so undoing is
 `syauth uninstall-pam --service <name>`.
 
+While phone authentication is pending, `pam_syauth` reports a live
+countdown to PAM-aware dialogs and retransmits the same authenticated
+challenge every five seconds. A reconnect can therefore surface the
+fingerprint prompt without restarting the original authorization action.
+The `timeout=<milliseconds>` value is the total phone-authentication
+deadline. When it expires, `pam_syauth` returns
+`PAM_AUTHINFO_UNAVAIL` and the existing PAM stack continues to its
+FIDO or password module. The phone module never reads or validates the
+password. For graphical polkit prompts, `timeout=15000` gives three
+delivery attempts before presenting the normal password fallback.
+
 ### 5. Verify
 
 ```sh

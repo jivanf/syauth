@@ -27,7 +27,14 @@
 //!
 //! Every step is a flat early-return; no helper hides a branch.
 
-use std::{fs::OpenOptions, io::Write, os::unix::net::UnixStream, path::Path, time::Duration};
+use std::{
+    fs::OpenOptions,
+    io::Write,
+    os::unix::net::UnixStream,
+    path::Path,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 use syauth_core::{Bond, BondError, BondStatus, BondStore, NONCE_LEN, SIGNATURE_LEN};
 use syauth_presenced::{
@@ -71,6 +78,9 @@ pub const DAEMON_RESPONSE_BUDGET: Duration = Duration::from_secs(60);
 /// 50 ms of slack keeps the test deterministic without weakening the
 /// SPEC contract (the connect-timeout itself is still 50 ms).
 pub const DAEMON_FAST_FAIL_SLACK: Duration = Duration::from_millis(50);
+
+/// The verifier re-sends a pending challenge on this cadence.
+pub const RETRY_INTERVAL_SECONDS: u64 = 5;
 
 /// Reason emitted by the PAM module when the daemon reports "offline"
 /// over the wire. The SPEC §6 Failure Taxonomy maps this to
@@ -231,7 +241,15 @@ pub fn outcome_reason_to_pam(reason: &str) -> (std::ffi::c_int, &'static str) {
 /// call.
 #[must_use]
 pub fn authenticate(cfg: &Config) -> AuthOutcome {
-    let outcome = authenticate_inner(cfg);
+    authenticate_with_status(cfg, |_| {})
+}
+
+/// Authenticate while reporting safe, data-free progress messages.
+pub fn authenticate_with_status<F>(cfg: &Config, mut status: F) -> AuthOutcome
+where
+    F: FnMut(&str),
+{
+    let outcome = authenticate_inner(cfg, &mut status);
     // Best-effort audit log; failure here does not change the PAM
     // code (SPEC §6 audit is a forensic surface, not a control flow
     // surface).
@@ -239,7 +257,10 @@ pub fn authenticate(cfg: &Config) -> AuthOutcome {
     outcome
 }
 
-fn authenticate_inner(cfg: &Config) -> AuthOutcome {
+fn authenticate_inner<F>(cfg: &Config, status: &mut F) -> AuthOutcome
+where
+    F: FnMut(&str),
+{
     // -- step 1: load the bond store to pick a peer_id ------------------
     let peer_id = match resolve_peer_id(cfg) {
         Ok(id) => id,
@@ -256,7 +277,7 @@ fn authenticate_inner(cfg: &Config) -> AuthOutcome {
     }
 
     // -- step 3: daemon round-trip --------------------------------------
-    let response = match daemon_round_trip(&cfg.socket_path, &peer_id, &nonce, cfg.auth_timeout) {
+    let response = match daemon_round_trip(&cfg.socket_path, &peer_id, &nonce, cfg.auth_timeout, status) {
         Ok(r) => r,
         Err(()) => {
             // Connect-refused / socket missing / write fail / read
@@ -363,7 +384,16 @@ fn getrandom_fill(buf: &mut [u8]) -> Result<(), ()> {
 /// Open the daemon's Unix socket, write one `Request::Challenge`,
 /// read one `Response`. Returns `Err(())` on any failure — the
 /// caller maps that to `OUTCOME_REASON_TRANSPORT_ERROR`.
-fn daemon_round_trip(socket_path: &Path, peer_id: &str, nonce: &[u8; NONCE_LEN], auth_timeout: Duration) -> Result<Response, ()> {
+fn daemon_round_trip<F>(
+    socket_path: &Path,
+    peer_id: &str,
+    nonce: &[u8; NONCE_LEN],
+    auth_timeout: Duration,
+    status: &mut F,
+) -> Result<Response, ()>
+where
+    F: FnMut(&str),
+{
     let mut stream = match UnixStream::connect_addr_from_path(socket_path) {
         Ok(s) => s,
         Err(_) => return Err(()),
@@ -371,17 +401,48 @@ fn daemon_round_trip(socket_path: &Path, peer_id: &str, nonce: &[u8; NONCE_LEN],
     if stream.set_write_timeout(Some(DAEMON_WRITE_TIMEOUT)).is_err() {
         return Err(());
     }
-    if stream.set_read_timeout(Some(auth_timeout.min(DAEMON_RESPONSE_BUDGET))).is_err() {
+    let budget = auth_timeout.min(DAEMON_RESPONSE_BUDGET);
+    if stream.set_read_timeout(Some(budget)).is_err() {
         return Err(());
     }
     let request = Request::Challenge {
         peer_id: peer_id.to_owned(),
         nonce: nonce.to_vec(),
+        timeout_ms: u64::try_from(auth_timeout.as_millis()).unwrap_or(u64::MAX),
     };
     if write_frame_blocking(&mut stream, &request).is_err() {
         return Err(());
     }
-    read_frame_blocking::<_, Response>(&mut stream).map_err(|_| ())
+    let shutdown = stream.try_clone().map_err(|_| ())?;
+    let (tx, rx) = mpsc::sync_channel(1);
+    let started = Instant::now();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let result = read_frame_blocking::<_, Response>(&mut stream).map_err(|_| ());
+            let _ = tx.send(result);
+        });
+        status(&retry_status(Duration::ZERO));
+        loop {
+            let remaining = budget.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                let _ = shutdown.shutdown(std::net::Shutdown::Both);
+                return Err(());
+            }
+            match rx.recv_timeout(remaining.min(Duration::from_secs(1))) {
+                Ok(result) => return result,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(()),
+                Err(mpsc::RecvTimeoutError::Timeout) => status(&retry_status(started.elapsed())),
+            }
+        }
+    })
+}
+
+/// Render the countdown aligned with the verifier's five-second retry cadence.
+#[must_use]
+pub fn retry_status(elapsed: Duration) -> String {
+    let within_interval = elapsed.as_secs() % RETRY_INTERVAL_SECONDS;
+    let remaining = RETRY_INTERVAL_SECONDS - within_interval;
+    format!("Waiting for phone authentication. Retrying in {remaining}...")
 }
 
 /// `UnixStream::connect_timeout`-equivalent that takes a `Path`
@@ -413,6 +474,28 @@ impl UnixStreamConnectExt for UnixStream {
         // `authenticate_falls_through_when_daemon_socket_missing`
         // measures the wall-clock and asserts the budget.
         UnixStream::connect(path)
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+
+    #[test]
+    fn retry_status_counts_down_and_resets_every_five_seconds() {
+        assert_eq!(retry_status(Duration::ZERO), "Waiting for phone authentication. Retrying in 5...");
+        assert_eq!(
+            retry_status(Duration::from_secs(1)),
+            "Waiting for phone authentication. Retrying in 4..."
+        );
+        assert_eq!(
+            retry_status(Duration::from_secs(4)),
+            "Waiting for phone authentication. Retrying in 1..."
+        );
+        assert_eq!(
+            retry_status(Duration::from_secs(5)),
+            "Waiting for phone authentication. Retrying in 5..."
+        );
     }
 }
 

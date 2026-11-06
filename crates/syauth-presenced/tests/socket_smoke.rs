@@ -141,6 +141,7 @@ async fn send_challenge(stream: &mut UnixStream) -> Result<(), syauth_presenced:
     let request = Request::Challenge {
         peer_id: "test-peer".to_string(),
         nonce: TEST_NONCE.to_vec(),
+        timeout_ms: 15_000,
     };
     write_frame(stream, &request).await
 }

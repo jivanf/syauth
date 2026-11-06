@@ -109,6 +109,9 @@ pub const RELOAD_CHANNEL_CAPACITY: usize = 16;
 /// without leaving a challenge valid indefinitely.
 pub const DEFAULT_AUTH_TIMEOUT: StdDuration = StdDuration::from_secs(60);
 
+/// Interval between re-sending one still-pending authenticated challenge.
+pub const CHALLENGE_RETRY_INTERVAL: StdDuration = StdDuration::from_secs(5);
+
 /// Width in bytes of the per-challenge nonce. The value matches
 /// `syauth_core::NONCE_LEN` (SPEC §3 scope item #6); the constant
 /// is re-exposed here so the orchestrator's call site reads as a
@@ -925,25 +928,43 @@ impl Orchestrator {
                 reason: format!("encode challenge frame: {err}"),
             });
         }
-        if let Err(err) = self.peripheral.notify_challenge(peer_id, &encoded).await {
-            let t_end_ms = epoch_millis(SystemTime::now());
-            let reason = challenge_outcome_for_transport(&err).reason_str();
-            self.audit_at(peer_id, &nonce_hex, t_start_ms, t_end_ms, reason).await;
-            return challenge_outcome_for_transport(&err);
-        }
-        let response_bytes = match self.peripheral.wait_for_response(peer_id, deadline).await {
-            Ok(b) => b,
-            Err(PeripheralError::ResponseTimeout { .. }) => {
+        let started = Instant::now();
+        let mut first_attempt = true;
+        let response_bytes = loop {
+            let mut delay_before_retry = false;
+            let notify = if first_attempt {
+                self.peripheral.notify_challenge(peer_id, &encoded).await
+            } else {
+                self.peripheral.retry_challenge(peer_id, &encoded).await
+            };
+            first_attempt = false;
+            if let Err(err) = &notify {
+                delay_before_retry = true;
+                tracing::warn!(target: ROTATION_LOG_TARGET, peer = peer_id, error = %err, "challenge delivery unavailable; retrying");
+            } else {
+                let remaining = deadline.saturating_sub(started.elapsed());
+                let wait_slice = remaining.min(CHALLENGE_RETRY_INTERVAL);
+                if !wait_slice.is_zero() {
+                    match self.peripheral.wait_for_response(peer_id, wait_slice).await {
+                        Ok(bytes) => break bytes,
+                        Err(PeripheralError::ResponseTimeout { .. }) => {}
+                        Err(err) => {
+                            delay_before_retry = true;
+                            tracing::warn!(target: ROTATION_LOG_TARGET, peer = peer_id, error = %err, "challenge response channel unavailable; retrying");
+                        }
+                    }
+                }
+            }
+            let elapsed = started.elapsed();
+            if elapsed >= deadline {
                 let t_end_ms = epoch_millis(SystemTime::now());
                 self.audit_at(peer_id, &nonce_hex, t_start_ms, t_end_ms, OUTCOME_REASON_RESPONSE_TIMEOUT)
                     .await;
                 return ChallengeOutcome::TimedOut;
             }
-            Err(err) => {
-                let t_end_ms = epoch_millis(SystemTime::now());
-                let outcome = challenge_outcome_for_transport(&err);
-                self.audit_at(peer_id, &nonce_hex, t_start_ms, t_end_ms, outcome.reason_str()).await;
-                return outcome;
+            let delay = CHALLENGE_RETRY_INTERVAL.min(deadline.saturating_sub(elapsed));
+            if delay_before_retry && !delay.is_zero() {
+                tokio::time::sleep(delay).await;
             }
         };
         let signature = match parse_signature(&response_bytes) {
@@ -1109,16 +1130,6 @@ fn challenge_slot_in_flight(slot: &Arc<Semaphore>) -> u32 {
 /// for pre-epoch values (impossible on a healthy clock).
 fn epoch_millis(t: SystemTime) -> u128 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
-}
-
-/// Map a `PeripheralError` from `notify_challenge` or
-/// `wait_for_response` to the corresponding [`ChallengeOutcome`].
-fn challenge_outcome_for_transport(err: &PeripheralError) -> ChallengeOutcome {
-    match err {
-        PeripheralError::UnknownPeer { .. } => ChallengeOutcome::UnknownPeer,
-        PeripheralError::ResponseTimeout { .. } => ChallengeOutcome::TimedOut,
-        other => ChallengeOutcome::TransportError(PeripheralError::Backend { reason: other.to_string() }),
-    }
 }
 
 /// Parse `bytes` as an Ed25519 [`Signature`]. Returns `None` if the

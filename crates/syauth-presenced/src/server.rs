@@ -329,11 +329,12 @@ async fn dispatch(
     started_at: SystemTime,
 ) -> Response {
     match request {
-        Request::Challenge { peer_id, .. } => match orchestrator {
+        Request::Challenge { peer_id, timeout_ms, .. } => match orchestrator {
             Some(o) => {
+                let deadline = std::time::Duration::from_millis(*timeout_ms).min(DEFAULT_AUTH_TIMEOUT);
                 let outcome = match test_fixed_nonce {
-                    Some(nonce) => o.issue_challenge_with_nonce(peer_id, nonce, DEFAULT_AUTH_TIMEOUT).await,
-                    None => o.issue_challenge(peer_id, DEFAULT_AUTH_TIMEOUT).await,
+                    Some(nonce) => o.issue_challenge_with_nonce(peer_id, nonce, deadline).await,
+                    None => o.issue_challenge(peer_id, deadline).await,
                 };
                 let signature = outcome.signature_bytes();
                 let ok = matches!(outcome, crate::orchestrator::ChallengeOutcome::Ok { .. });

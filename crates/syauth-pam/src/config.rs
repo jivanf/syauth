@@ -47,6 +47,9 @@ pub const DEFAULT_SOCKET_PATH: &str = "/run/syauth/auth.sock";
 /// constant so the parser and the unit test grep the same literal.
 pub const PAM_SOCKET_ARG_PREFIX: &str = "socket=";
 
+/// Prefix for the documented per-request timeout in milliseconds.
+pub const PAM_TIMEOUT_ARG_PREFIX: &str = "timeout=";
+
 /// Runtime configuration consumed by [`crate::auth::authenticate`].
 ///
 /// Construct via [`Config::from_pam_argv`] in production code,
@@ -87,10 +90,17 @@ impl Config {
             .iter()
             .find_map(|arg| arg.strip_prefix(PAM_SOCKET_ARG_PREFIX))
             .map(PathBuf::from);
+        let auth_timeout = argv
+            .iter()
+            .find_map(|arg| arg.strip_prefix(PAM_TIMEOUT_ARG_PREFIX))
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|millis| *millis > 0)
+            .map(Duration::from_millis)
+            .unwrap_or(DEFAULT_AUTH_TIMEOUT);
         Self {
             bond_dir: PathBuf::from(DEFAULT_BOND_DIR),
             socket_path: Self::resolve_socket_path(socket_override),
-            auth_timeout: DEFAULT_AUTH_TIMEOUT,
+            auth_timeout,
         }
     }
 
@@ -174,6 +184,20 @@ mod tests {
         let argv = ["nullok", "use_first_pass"];
         let cfg = Config::from_pam_argv(&argv);
         assert_eq!(cfg.socket_path, PathBuf::from("/run/syauth/auth.sock"));
+    }
+
+    #[test]
+    fn from_pam_argv_honors_timeout_milliseconds() {
+        let cfg = Config::from_pam_argv(&["timeout=15000"]);
+        assert_eq!(cfg.auth_timeout, Duration::from_secs(15));
+    }
+
+    #[test]
+    fn from_pam_argv_rejects_zero_or_invalid_timeout() {
+        for value in ["timeout=0", "timeout=nope"] {
+            let cfg = Config::from_pam_argv(&[value]);
+            assert_eq!(cfg.auth_timeout, DEFAULT_AUTH_TIMEOUT);
+        }
     }
 
     /// Sanity: default timeout matches the SPEC §4.3 budget.
