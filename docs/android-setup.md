@@ -130,6 +130,17 @@ quietly stop being delivered. The setup is one tap from the user once,
 and the app pops the system dialog on first launch (and again after a
 fresh CDM association).
 
+### BLE reconnection behavior
+
+After a healthy GATT link drops, the foreground service makes one fast retry
+after one second. If Android rejects successive fresh GATT handles, retries
+back off to 5, 15, and then 30 seconds; the 30-second interval remains capped
+until a connection succeeds. Duplicate disconnect callbacks for the same
+handle do not advance or restart that schedule. A successful connection resets
+the sequence and the app rediscovers services and notification subscriptions.
+This avoids repeatedly tearing down Android controller attempts while keeping
+automatic recovery active without opening the app or re-pairing.
+
 ### Why the deep-link
 
 `Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` was introduced

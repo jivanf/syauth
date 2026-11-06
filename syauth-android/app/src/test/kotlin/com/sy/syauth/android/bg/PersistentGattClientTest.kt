@@ -88,6 +88,23 @@ private class RecordingOpener(
 
 }
 
+private class SequenceOpener(
+    private val handles: ArrayDeque<BluetoothGatt>,
+) : GattOpener {
+    val openedHandles: MutableList<BluetoothGatt> = mutableListOf()
+    var callback: BluetoothGattCallback? = null
+        private set
+
+    override fun open(
+        device: BluetoothDevice,
+        autoConnect: Boolean,
+        callback: BluetoothGattCallback,
+    ): BluetoothGatt? {
+        this.callback = callback
+        return handles.removeFirst().also(openedHandles::add)
+    }
+}
+
 private fun ctx(): Context = ApplicationProvider.getApplicationContext()
 
 private class RecordingGattOperations : GattOperations {
@@ -415,6 +432,58 @@ class PersistentGattClientTest {
 
         assertEquals("an established link loss retries immediately", 2, opener.openCalls)
         assertEquals(listOf(true, false), opener.autoConnectCalls)
+    }
+
+    @Test
+    fun repeated_failures_back_off_deduplicate_and_reset_after_success() {
+        val handles = ArrayDeque((1..7).map { newShadowGatt() })
+        val opener = SequenceOpener(handles)
+        val client = PersistentGattClient(
+            context = ctx(),
+            adapter = BluetoothAdapter.getDefaultAdapter(),
+            peerId = TEST_PEER_ID,
+            deviceMac = TEST_DEVICE_MAC,
+            onChallenge = { _, _ -> },
+            gattOpener = opener,
+        )
+        val looper = shadowOf(Looper.getMainLooper())
+
+        client.start()
+        val callback = opener.callback!!
+        val healthy = opener.openedHandles.last()
+        callback.onConnectionStateChange(healthy, 0, BluetoothProfile.STATE_CONNECTED)
+        callback.onConnectionStateChange(healthy, 8, BluetoothProfile.STATE_DISCONNECTED)
+        looper.idleFor(PersistentGattClient.ESTABLISHED_LINK_RETRY_MS, TimeUnit.MILLISECONDS)
+        assertEquals(2, opener.openedHandles.size)
+
+        val firstFailure = opener.openedHandles.last()
+        callback.onConnectionStateChange(firstFailure, 147, BluetoothProfile.STATE_DISCONNECTED)
+        callback.onConnectionStateChange(firstFailure, 133, BluetoothProfile.STATE_DISCONNECTED)
+        looper.idleFor(PersistentGattClient.RETRY_BACKOFF_MS[1] - 1, TimeUnit.MILLISECONDS)
+        assertEquals(2, opener.openedHandles.size)
+        looper.idleFor(1, TimeUnit.MILLISECONDS)
+        assertEquals(3, opener.openedHandles.size)
+
+        val secondFailure = opener.openedHandles.last()
+        callback.onConnectionStateChange(secondFailure, 147, BluetoothProfile.STATE_DISCONNECTED)
+        looper.idleFor(PersistentGattClient.RETRY_BACKOFF_MS[2], TimeUnit.MILLISECONDS)
+        assertEquals(4, opener.openedHandles.size)
+
+        val thirdFailure = opener.openedHandles.last()
+        callback.onConnectionStateChange(thirdFailure, 147, BluetoothProfile.STATE_DISCONNECTED)
+        looper.idleFor(PersistentGattClient.RETRY_BACKOFF_MS[3], TimeUnit.MILLISECONDS)
+        assertEquals(5, opener.openedHandles.size)
+
+        val cappedFailure = opener.openedHandles.last()
+        callback.onConnectionStateChange(cappedFailure, 147, BluetoothProfile.STATE_DISCONNECTED)
+        looper.idleFor(PersistentGattClient.RETRY_BACKOFF_MS.last(), TimeUnit.MILLISECONDS)
+        assertEquals(6, opener.openedHandles.size)
+
+        val recovered = opener.openedHandles.last()
+        callback.onConnectionStateChange(recovered, 0, BluetoothProfile.STATE_CONNECTED)
+        callback.onConnectionStateChange(recovered, 8, BluetoothProfile.STATE_DISCONNECTED)
+        looper.idleFor(PersistentGattClient.ESTABLISHED_LINK_RETRY_MS, TimeUnit.MILLISECONDS)
+        assertEquals("successful connection resets fast retry", 7, opener.openedHandles.size)
     }
 
     @Test

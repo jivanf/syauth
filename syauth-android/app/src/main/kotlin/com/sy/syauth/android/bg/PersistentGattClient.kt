@@ -50,6 +50,7 @@ import android.util.Log
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -168,6 +169,8 @@ public class PersistentGattClient internal constructor(
 
     private val gatt: AtomicReference<BluetoothGatt?> = AtomicReference(null)
     private val establishedLinkSeen: AtomicBoolean = AtomicBoolean(false)
+    private val reconnectFailures: AtomicInteger = AtomicInteger(0)
+    private val lastDisconnectedGatt: AtomicReference<BluetoothGatt?> = AtomicReference(null)
     @Volatile private var vaultListener: VaultGattListener? = null
     @Volatile private var vaultValueLimit = 0
     @Volatile private var negotiatedValueLimit = 0
@@ -328,6 +331,8 @@ public class PersistentGattClient internal constructor(
     public fun stop() {
         stopped.set(true)
         establishedLinkSeen.set(false)
+        reconnectFailures.set(0)
+        lastDisconnectedGatt.set(null)
         onReadinessChanged(GattReadiness.DISCONNECTED)
         invalidateVault()
         operationQueue.shutdown()
@@ -442,6 +447,8 @@ public class PersistentGattClient internal constructor(
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     establishedLinkSeen.set(true)
+                    reconnectFailures.set(0)
+                    lastDisconnectedGatt.set(null)
                     onReadinessChanged(GattReadiness.DISCOVERING)
                     invalidateVault()
                     operationQueue.reset()
@@ -468,19 +475,22 @@ public class PersistentGattClient internal constructor(
                     // Arm the watchdog. autoConnect=true alone is too lazy
                     // for field reality (Doze + long out-of-range absences
                     // routinely take minutes to re-acquire). The watchdog
-                    // forces a fresh `connectGatt` every RECONNECT_INTERVAL_MS
-                    // which resets Android's scan timer and gives a
-                    // deterministic recovery window once the peer is back
-                    // in range. Cancelled on STATE_CONNECTED above.
+                    // forces a fresh `connectGatt` after a bounded backoff.
+                    // This resets Android's scan timer without repeatedly
+                    // tearing down a controller attempt that still needs time
+                    // to finish. Cancelled on STATE_CONNECTED above.
                     if (!stopped.get()) {
-                        val retryDelay = if (establishedLinkSeen.get()) {
-                            ESTABLISHED_LINK_RETRY_MS
-                        } else {
-                            RECONNECT_INTERVAL_MS
+                        if (lastDisconnectedGatt.getAndSet(g) === g) {
+                            Log.i(PERSISTENT_GATT_LOG_TAG, "duplicate disconnect callback ignored")
+                            return
                         }
+                        val failureCount = reconnectFailures.incrementAndGet()
+                        val retryDelay = if (establishedLinkSeen.get())
+                            RETRY_BACKOFF_MS[(failureCount - 1).coerceAtMost(RETRY_BACKOFF_MS.lastIndex)]
+                        else RECONNECT_INTERVAL_MS
                         Log.i(
                             PERSISTENT_GATT_LOG_TAG,
-                            "conn state: disconnected; scheduling watchdog in ${retryDelay}ms"
+                            "conn state: disconnected; failure=$failureCount; scheduling watchdog in ${retryDelay}ms"
                         )
                         reconnectHandler.removeCallbacks(reconnectRunnable)
                         reconnectHandler.postDelayed(reconnectRunnable, retryDelay)
@@ -597,6 +607,10 @@ public class PersistentGattClient internal constructor(
 
         /** Fast retry after a link that was previously established is lost. */
         internal const val ESTABLISHED_LINK_RETRY_MS: Long = 1_000L
+
+        /** Bounded retry delays after a previously healthy link is lost. */
+        internal val RETRY_BACKOFF_MS: LongArray =
+            longArrayOf(ESTABLISHED_LINK_RETRY_MS, 5_000L, 15_000L, 30_000L)
 
         /**
          * The `autoConnect` flag the production code always passes
