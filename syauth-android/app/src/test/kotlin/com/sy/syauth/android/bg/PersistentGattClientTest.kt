@@ -436,7 +436,7 @@ class PersistentGattClientTest {
 
     @Test
     fun repeated_failures_back_off_deduplicate_and_reset_after_success() {
-        val handles = ArrayDeque((1..7).map { newShadowGatt() })
+        val handles = ArrayDeque((1..8).map { newShadowGatt() })
         val opener = SequenceOpener(handles)
         val client = PersistentGattClient(
             context = ctx(),
@@ -479,11 +479,33 @@ class PersistentGattClientTest {
         looper.idleFor(PersistentGattClient.RETRY_BACKOFF_MS.last(), TimeUnit.MILLISECONDS)
         assertEquals(6, opener.openedHandles.size)
 
+        val halfConnected = opener.openedHandles.last()
+        callback.onConnectionStateChange(halfConnected, 0, BluetoothProfile.STATE_CONNECTED)
+        callback.onConnectionStateChange(halfConnected, 8, BluetoothProfile.STATE_DISCONNECTED)
+        looper.idleFor(PersistentGattClient.ESTABLISHED_LINK_RETRY_MS, TimeUnit.MILLISECONDS)
+        assertEquals(
+            "physical connection without subscription must preserve backoff",
+            6,
+            opener.openedHandles.size,
+        )
+        looper.idleFor(
+            PersistentGattClient.RETRY_BACKOFF_MS.last() - PersistentGattClient.ESTABLISHED_LINK_RETRY_MS,
+            TimeUnit.MILLISECONDS,
+        )
+        assertEquals(7, opener.openedHandles.size)
+
         val recovered = opener.openedHandles.last()
+        val service = makeServiceWithBothChars()
+        shadowGattAddService(recovered, service)
         callback.onConnectionStateChange(recovered, 0, BluetoothProfile.STATE_CONNECTED)
+        callback.onServicesDiscovered(recovered, BluetoothGatt.GATT_SUCCESS)
+        val challengeCccd = service.getCharacteristic(SYAUTH_CHALLENGE_CHAR_UUID)
+            .getDescriptor(TEST_CCCD_UUID)
+        callback.onDescriptorWrite(recovered, challengeCccd, BluetoothGatt.GATT_SUCCESS)
+        callback.onDescriptorWrite(recovered, challengeCccd, BluetoothGatt.GATT_SUCCESS)
         callback.onConnectionStateChange(recovered, 8, BluetoothProfile.STATE_DISCONNECTED)
         looper.idleFor(PersistentGattClient.ESTABLISHED_LINK_RETRY_MS, TimeUnit.MILLISECONDS)
-        assertEquals("successful connection resets fast retry", 7, opener.openedHandles.size)
+        assertEquals("completed subscription resets fast retry", 8, opener.openedHandles.size)
     }
 
     @Test

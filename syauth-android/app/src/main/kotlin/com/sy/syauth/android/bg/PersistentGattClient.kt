@@ -447,8 +447,6 @@ public class PersistentGattClient internal constructor(
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     establishedLinkSeen.set(true)
-                    reconnectFailures.set(0)
-                    lastDisconnectedGatt.set(null)
                     onReadinessChanged(GattReadiness.DISCOVERING)
                     invalidateVault()
                     operationQueue.reset()
@@ -523,7 +521,16 @@ public class PersistentGattClient internal constructor(
             val ok = operationQueue.submit("descriptor:${challenge.uuid}", {
                 operations.descriptor(g, cccd, BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
             }, {
-                operationQueue.submit("descriptor:${challenge.uuid}", { operations.descriptor(g, cccd, CCCD_ENABLE_NOTIFY) }, { configureVault(g) })
+                operationQueue.submit("descriptor:${challenge.uuid}", { operations.descriptor(g, cccd, CCCD_ENABLE_NOTIFY) }, {
+                    // A physical ACL connection is not proof that the syauth
+                    // channel recovered: Android can report CONNECTED and
+                    // then time out during service discovery. Reset backoff
+                    // only once the challenge CCCD is enabled and the phone
+                    // can actually receive authorization requests.
+                    reconnectFailures.set(0)
+                    lastDisconnectedGatt.set(null)
+                    configureVault(g)
+                })
             })
             Log.i(PERSISTENT_GATT_LOG_TAG, "subscribed: writeDescriptor=$ok")
         }
