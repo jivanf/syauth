@@ -481,26 +481,32 @@ async fn handle_connection(mut stream: TcpStream, remote: SocketAddr, shared: Ar
             return None;
         }
         let peer_id_bytes = &payload[HANDSHAKE_NONCE_LEN + 1..HANDSHAKE_NONCE_LEN + 1 + peer_id_len];
-        let peer_id = std::str::from_utf8(peer_id_bytes).ok()?.to_owned();
+        let client_peer_id = std::str::from_utf8(peer_id_bytes).ok()?.to_owned();
         let client_tag = &payload[HANDSHAKE_NONCE_LEN + 1 + peer_id_len..];
 
-        let peer = {
+        // Match by `bond_key` HMAC rather than requiring `client_peer_id` to equal
+        // the desktop's `bonds.toml` key: on Android, `BondRecord.peerId` stores
+        // the desktop's BLE MAC address while desktop `bonds.toml` keys by the
+        // phone's BLAKE3 pubkey hash. Both sides share the exact same `bond_key`.
+        let matched = {
             let guard = shared.peers.read().await;
-            guard.get(&peer_id).cloned()
-        }?;
-
-        let expected = hmac_sha256(
-            &peer.bond_key,
-            &[CLIENT_AUTH_DOMAIN, &server_nonce, client_nonce, peer_id.as_bytes()],
-        );
-        if !ct_eq(&expected, client_tag) {
-            return None;
-        }
+            guard
+                .iter()
+                .find(|(_, p)| {
+                    let expected = hmac_sha256(
+                        &p.bond_key,
+                        &[CLIENT_AUTH_DOMAIN, &server_nonce, client_nonce, client_peer_id.as_bytes()],
+                    );
+                    ct_eq(&expected, client_tag)
+                })
+                .map(|(desktop_peer_id, p)| (desktop_peer_id.clone(), Arc::clone(p)))
+        };
+        let (peer_id, peer) = matched?;
 
         let vault_enabled = shared.vault.as_ref().is_some_and(|v| v.peer_id == peer_id);
         let server_tag = hmac_sha256(
             &peer.bond_key,
-            &[SERVER_AUTH_DOMAIN, &server_nonce, client_nonce, peer_id.as_bytes()],
+            &[SERVER_AUTH_DOMAIN, &server_nonce, client_nonce, client_peer_id.as_bytes()],
         );
         let mut auth_resp = [0u8; HMAC_TAG_LEN + 1];
         auth_resp[..HMAC_TAG_LEN].copy_from_slice(&server_tag);
