@@ -20,6 +20,7 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -133,8 +134,9 @@ public class WifiTransportClient(
     private val random = SecureRandom()
 
     @Volatile private var activeSocket: Socket? = null
-    @Volatile private var activeOut: DataOutputStream? = null
+    @Volatile private var outboundQueue: LinkedBlockingQueue<Pair<Int, ByteArray>>? = null
     @Volatile private var workerThread: Thread? = null
+    @Volatile private var writerThread: Thread? = null
     @Volatile private var pingThread: Thread? = null
     @Volatile private var vaultListener: VaultGattListener? = null
     @Volatile private var lastEndpoint: Pair<String, Int>? = null
@@ -167,6 +169,8 @@ public class WifiTransportClient(
         synchronized(wakeLock) { wakeLock.notifyAll() }
         workerThread?.interrupt()
         workerThread = null
+        writerThread?.interrupt()
+        writerThread = null
         pingThread?.interrupt()
         pingThread = null
         connected.set(false)
@@ -185,20 +189,8 @@ public class WifiTransportClient(
 
     private fun writeFrame(msgType: Int, payload: ByteArray): Boolean {
         if (!connected.get() || payload.size > WifiProtocol.MAX_WIFI_PAYLOAD) return false
-        synchronized(writeLock) {
-            val out = activeOut ?: return false
-            return try {
-                out.writeByte(msgType)
-                out.writeShort(payload.size)
-                if (payload.isNotEmpty()) out.write(payload)
-                out.flush()
-                true
-            } catch (e: Exception) {
-                Log.w(SYAUTH_BG_LOG_TAG, "wifi write failed peer=$peerId: ${e.message}")
-                closeActiveSocket()
-                false
-            }
-        }
+        val queue = outboundQueue ?: return false
+        return queue.offer(msgType to payload.copyOf())
     }
 
     private fun runLoop() {
@@ -364,15 +356,34 @@ public class WifiTransportClient(
             val vaultEnabled = serverAuth[WifiProtocol.HMAC_TAG_LEN].toInt() == 1
 
             socket.soTimeout = IDLE_READ_TIMEOUT_MS
+            val queue = LinkedBlockingQueue<Pair<Int, ByteArray>>(OUTBOUND_QUEUE_CAPACITY)
             synchronized(writeLock) {
                 activeSocket = socket
-                activeOut = output
+                outboundQueue = queue
                 connected.set(true)
             }
             sessionEstablished = true
             lastEndpoint = host to port
             onReadinessChanged(WifiReadiness.READY, "$host:$port")
             Log.i(SYAUTH_BG_LOG_TAG, "wifi connected peer=$peerId endpoint=$host:$port vault=$vaultEnabled")
+
+            val writer = thread(start = true, isDaemon = true, name = "syauth-wifi-write-$peerId") {
+                try {
+                    while (running.get() && connected.get() && activeSocket === socket) {
+                        val (msgType, payload) = queue.take()
+                        output.writeByte(msgType)
+                        output.writeShort(payload.size)
+                        if (payload.isNotEmpty()) output.write(payload)
+                        output.flush()
+                    }
+                } catch (_: InterruptedException) {
+                    // Normal shutdown
+                } catch (e: Exception) {
+                    Log.w(SYAUTH_BG_LOG_TAG, "wifi write failed peer=$peerId: ${e.javaClass.simpleName}: ${e.message}")
+                    closeActiveSocket()
+                }
+            }
+            writerThread = writer
 
             if (vaultEnabled) {
                 runCatching { vaultListener?.onReady(WifiProtocol.VAULT_VALUE_LIMIT) }
@@ -414,10 +425,12 @@ public class WifiTransportClient(
             connected.set(false)
             pingThread?.interrupt()
             pingThread = null
+            writerThread?.interrupt()
+            writerThread = null
             synchronized(writeLock) {
                 if (activeSocket === socket) {
                     activeSocket = null
-                    activeOut = null
+                    outboundQueue = null
                 }
             }
             runCatching { socket.close() }
@@ -440,9 +453,10 @@ public class WifiTransportClient(
     private fun closeActiveSocket() {
         val sock = synchronized(writeLock) {
             connected.set(false)
-            activeOut = null
+            outboundQueue = null
             activeSocket.also { activeSocket = null }
         }
+        writerThread?.interrupt()
         runCatching { sock?.close() }
     }
 
@@ -496,5 +510,6 @@ public class WifiTransportClient(
         const val DISCOVER_TIMEOUT_MS = 2_000
         const val INITIAL_BACKOFF_MS = 1_000L
         const val MAX_BACKOFF_MS = 15_000L
+        const val OUTBOUND_QUEUE_CAPACITY = 128
     }
 }
