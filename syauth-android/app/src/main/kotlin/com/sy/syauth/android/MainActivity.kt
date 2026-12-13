@@ -120,6 +120,13 @@ import com.sy.syauth.android.pair.impl.ReflectionBondRemover
 import com.sy.syauth.android.pair.impl.UniffiOobCalculator
 import com.sy.syauth.android.bg.GattReadiness
 import com.sy.syauth.android.bg.GattReadinessMonitor
+import com.sy.syauth.android.bg.WifiReadiness
+import com.sy.syauth.android.bg.WifiReadinessMonitor
+import com.sy.syauth.android.bg.WifiSettingsStore
+import com.sy.syauth.android.bg.WifiStatusSnapshot
+import com.sy.syauth.android.bg.WifiTransportClient
+import com.sy.syauth.android.bg.WifiTransportClientRegistry
+import com.sy.syauth.android.bg.dispatchPeerResponse
 import uniffi.syauth_mobile.oobCodeForBond
 
 /**
@@ -143,6 +150,16 @@ const val HOME_DIAGNOSTIC_BUTTON_TAG: String = "syauth.home.diagnostic"
 
 /** Test tag for the live Bluetooth availability message on the paired home card. */
 const val HOME_BLUETOOTH_STATUS_TAG: String = "syauth.home.bluetooth-status"
+
+/** Test tag for the live Wi-Fi availability message on the paired home card. */
+const val HOME_WIFI_STATUS_TAG: String = "syauth.home.wifi-status"
+
+internal const val WIFI_DISCONNECTED_MESSAGE: String =
+    "Wi-Fi: Not connected. Searching on LAN…"
+internal const val WIFI_DISCOVERING_MESSAGE: String =
+    "Wi-Fi: Discovering desktop on LAN…"
+internal const val WIFI_CONNECTING_MESSAGE: String = "Wi-Fi: Connecting…"
+internal const val WIFI_READY_PREFIX: String = "Wi-Fi: Connected"
 
 internal const val BLUETOOTH_OFF_MESSAGE: String =
     "Bluetooth is off. Turn it on to receive approval requests."
@@ -438,13 +455,7 @@ class MainActivity : FragmentActivity() {
         // low-priority notification on
         // `NOTIFICATION_CHANNEL_HISTORY`.
         ChallengeApprovalActivity.cancelSink = CancelSink { peerId, deniedFrameBytes ->
-            val client = PersistentGattClientRegistry.lookup(peerId)
-            if (client == null) {
-                Log.w(PERMISSION_LOG_TAG, "cancel: no persistent client for peer=$peerId")
-            } else {
-                runCatching { client.writeResponse(deniedFrameBytes) }
-                    .onFailure { Log.w(PERMISSION_LOG_TAG, "cancel: writeResponse failed peer=$peerId", it) }
-            }
+            dispatchPeerResponse(peerId, deniedFrameBytes, "cancel")
             historyDispatcher.dispatch(
                 hostname = record.hostName,
                 peerId = peerId,
@@ -453,19 +464,9 @@ class MainActivity : FragmentActivity() {
         }
         // S-015: route the activity's BiometricPrompt response (the
         // 64-byte Ed25519 signature on success, DENIED_FRAME_BYTES on
-        // biometric fail) back through the same PersistentGattClient.
-        // S-018: append the history record + audit notification AFTER
-        // `writeResponse` returns; outcome is `granted` when the
-        // response bytes are a real signature (i.e. not the
-        // canonical denied payload) and `denied` otherwise.
+        // biometric fail) back through Wi-Fi (preferred) or BLE.
         ChallengeApprovalActivity.responseSink = ResponseSink { peerId, responseBytes ->
-            val client = PersistentGattClientRegistry.lookup(peerId)
-            if (client == null) {
-                Log.w(PERMISSION_LOG_TAG, "approve: no persistent client for peer=$peerId")
-            } else {
-                runCatching { client.writeResponse(responseBytes) }
-                    .onFailure { Log.w(PERMISSION_LOG_TAG, "approve: writeResponse failed peer=$peerId", it) }
-            }
+            dispatchPeerResponse(peerId, responseBytes, "approve")
             val outcome = if (responseBytes.contentEquals(DENIED_FRAME_BYTES)) {
                 HISTORY_OUTCOME_DENIED
             } else {
@@ -499,37 +500,51 @@ class MainActivity : FragmentActivity() {
         val adapter = runCatching {
             (getSystemService(BluetoothManager::class.java))?.adapter
         }.getOrNull()
-        if (adapter == null) {
-            Log.w(PERMISSION_LOG_TAG, "Persistent factory: no BluetoothAdapter; skipping registration")
-            return
-        }
         SyauthCompanionService.gattClientFactory = GattClientFactory { bond ->
-            val client = PersistentGattClient(
+            val onChallenge: (String, ByteArray) -> Unit = { peerId, frameBytes ->
+                // Strip the trailing 16-byte MAC tag so the
+                // signature is computed over the frame body only
+                // (version || nonce || payload), matching the
+                // daemon's verify_frame(body_bytes) contract.
+                val challengeBody = if (frameBytes.size > 16) {
+                    frameBytes.copyOfRange(0, frameBytes.size - 16)
+                } else {
+                    frameBytes
+                }
+                SyauthCompanionService.launchApprovalActivity(
+                    applicationContext,
+                    peerId,
+                    challengeBody,
+                )
+            }
+            val gattClient = adapter?.let {
+                PersistentGattClient(
+                    context = applicationContext,
+                    adapter = it,
+                    peerId = bond.peerId,
+                    deviceMac = bond.peerId,
+                    onChallenge = onChallenge,
+                ).also { c -> PersistentGattClientRegistry.put(bond.peerId, c) }
+            }
+            val wifiClient = WifiTransportClient(
                 context = applicationContext,
-                adapter = adapter,
                 peerId = bond.peerId,
-                deviceMac = bond.peerId,
-                onChallenge = { peerId, frameBytes ->
-                    // Strip the trailing 16-byte MAC tag so the
-                    // signature is computed over the frame body only
-                    // (version || nonce || payload), matching the
-                    // daemon's verify_frame(body_bytes) contract.
-                    val challengeBody = if (frameBytes.size > 16) {
-                        frameBytes.copyOfRange(0, frameBytes.size - 16)
-                    } else {
-                        frameBytes
+                bondKey = bond.bondKey.copyOf(),
+                onChallenge = onChallenge,
+            ).also { w -> WifiTransportClientRegistry.put(bond.peerId, w) }
+
+            PersistentManagedClient(
+                client = gattClient,
+                wifiClient = wifiClient,
+                wifiVaultFactory = {
+                    com.sy.syauth.android.vault.VaultRuntime.create(applicationContext, bond.peerId, wifiClient::writeVaultPackets)
+                },
+                vaultFactory = {
+                    gattClient?.let { c ->
+                        com.sy.syauth.android.vault.VaultRuntime.create(applicationContext, bond.peerId, c::writeVaultPackets)
                     }
-                    SyauthCompanionService.launchApprovalActivity(
-                        applicationContext,
-                        peerId,
-                        challengeBody,
-                    )
                 },
             )
-            PersistentGattClientRegistry.put(bond.peerId, client)
-            PersistentManagedClient(client) {
-                com.sy.syauth.android.vault.VaultRuntime.create(applicationContext, bond.peerId, client::writeVaultPackets)
-            }
         }
         SyauthCompanionService.bondListProvider = BondListProvider { listOf(record) }
     }
@@ -1027,6 +1042,10 @@ private fun PairedHomeBody(
     onRevokeTapped: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val wifiStatus by WifiReadinessMonitor.state.collectAsState()
+    val manualHostState = remember(bondRecord.peerId) {
+        mutableStateOf(WifiSettingsStore.getManualHost(context))
+    }
     Text(text = "Paired with", style = MaterialTheme.typography.bodyMedium)
     Text(text = bondRecord.hostName, style = MaterialTheme.typography.headlineSmall)
     Spacer(modifier = Modifier.height(16.dp))
@@ -1036,6 +1055,16 @@ private fun PairedHomeBody(
     }
     Spacer(modifier = Modifier.height(12.dp))
     Text(
+        text = wifiStatusMessage(wifiStatus),
+        color = if (wifiStatus.readiness == WifiReadiness.READY) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.secondary
+        },
+        modifier = Modifier.semantics { testTag = HOME_WIFI_STATUS_TAG },
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
         text = bluetoothStatusMessage(bluetoothEnabled, gattReadiness),
         color = if (bluetoothEnabled && gattReadiness == GattReadiness.READY) {
             MaterialTheme.colorScheme.primary
@@ -1044,7 +1073,27 @@ private fun PairedHomeBody(
         },
         modifier = Modifier.semantics { testTag = HOME_BLUETOOTH_STATUS_TAG },
     )
-    Spacer(modifier = Modifier.height(24.dp))
+    Spacer(modifier = Modifier.height(12.dp))
+    androidx.compose.foundation.layout.Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        androidx.compose.material3.OutlinedTextField(
+            value = manualHostState.value,
+            onValueChange = { manualHostState.value = it },
+            label = { Text("Desktop IP (optional)") },
+            placeholder = { Text("Auto-discover on LAN") },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+        Button(onClick = {
+            WifiSettingsStore.setManualHost(context, manualHostState.value)
+            WifiTransportClientRegistry.lookup(bondRecord.peerId)?.reconnectNow()
+        }) {
+            Text("Save")
+        }
+    }
+    Spacer(modifier = Modifier.height(20.dp))
     Button(onClick = {
         context.startActivity(android.content.Intent(context, com.sy.syauth.android.vault.VaultEnrollmentActivity::class.java))
     }) { Text("Set up vault unlock") }
@@ -1064,6 +1113,19 @@ private fun PairedHomeBody(
             Text(text = "Revoke")
         }
     }
+}
+
+internal fun wifiStatusMessage(snapshot: WifiStatusSnapshot): String = when (snapshot.readiness) {
+    WifiReadiness.READY -> {
+        val ep = snapshot.endpoint
+        if (ep.isNullOrBlank()) WIFI_READY_PREFIX else "$WIFI_READY_PREFIX ($ep)"
+    }
+    WifiReadiness.CONNECTING -> {
+        val ep = snapshot.endpoint
+        if (ep.isNullOrBlank()) WIFI_CONNECTING_MESSAGE else "Wi-Fi: Connecting to $ep…"
+    }
+    WifiReadiness.DISCOVERING -> WIFI_DISCOVERING_MESSAGE
+    WifiReadiness.DISCONNECTED -> WIFI_DISCONNECTED_MESSAGE
 }
 
 internal fun bluetoothStatusMessage(

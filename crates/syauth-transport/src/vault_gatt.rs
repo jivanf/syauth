@@ -298,6 +298,30 @@ impl VaultGatt {
     pub fn new(adapter: Adapter, address: Address) -> (Arc<Self>, Vec<Characteristic>) {
         Self::build(Arc::new(EnrolledLink { adapter, address }))
     }
+    /// Construct an external-transport vault endpoint (e.g. Wi-Fi) that uses
+    /// the same mutual-TLS transaction engine without a BlueZ GATT characteristic.
+    ///
+    /// The caller must authenticate the peer before calling
+    /// [`ExternalVaultHandle::attach`] or [`ExternalVaultHandle::ingress`].
+    pub fn new_external() -> (Arc<Self>, ExternalVaultHandle) {
+        let (packets, incoming) = mpsc::channel(PACKET_QUEUE_DEPTH);
+        let state = Arc::new(LinkState {
+            policy: Arc::new(ExternalLinkPolicy),
+            writer: Mutex::new(None),
+            active: AtomicBool::new(false),
+            retired: AtomicBool::new(false),
+            epoch: AtomicU64::new(0),
+            packets,
+        });
+        let task = tokio::spawn(std::future::pending());
+        let endpoint = Arc::new(Self {
+            state: state.clone(),
+            incoming: Mutex::new(incoming),
+            transaction: Arc::new(Mutex::new(())),
+            task,
+        });
+        (endpoint, ExternalVaultHandle { state })
+    }
     fn build(policy: Arc<dyn LinkPolicy>) -> (Arc<Self>, Vec<Characteristic>) {
         let (packets, incoming) = mpsc::channel(PACKET_QUEUE_DEPTH);
         let state = Arc::new(LinkState {
@@ -392,6 +416,82 @@ fn validate_write(offset: u16, prepare: bool, request: bool, mtu: u16, size: usi
     }
     Ok(())
 }
+struct ExternalLinkPolicy;
+
+#[async_trait]
+impl LinkPolicy for ExternalLinkPolicy {
+    async fn allows(&self, _address: Address) -> bool {
+        true
+    }
+}
+
+struct ExternalNotifySink {
+    tx: mpsc::Sender<Vec<u8>>,
+    limit: usize,
+}
+
+#[async_trait]
+impl NotifySink for ExternalNotifySink {
+    fn address(&self) -> Address {
+        Address::default()
+    }
+    fn limit(&self) -> usize {
+        self.limit
+    }
+    fn closed(&self) -> bool {
+        self.tx.is_closed()
+    }
+    async fn send(&self, packet: &[u8]) -> std::io::Result<()> {
+        self.tx
+            .send(packet.to_vec())
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "external vault sink closed"))
+    }
+}
+
+/// Control handle for feeding an external authenticated transport (such as Wi-Fi)
+/// into a [`VaultGatt`] endpoint.
+#[derive(Clone)]
+pub struct ExternalVaultHandle {
+    state: Arc<LinkState>,
+}
+
+impl ExternalVaultHandle {
+    /// Attach an active outbound packet channel for the authenticated peer.
+    ///
+    /// Returns the new connection epoch; pass it to [`Self::detach_epoch`] when
+    /// that specific connection closes so a stale disconnect never tears down a
+    /// newer connection.
+    pub async fn attach(&self, tx: mpsc::Sender<Vec<u8>>, limit: usize) -> u64 {
+        let clamped = limit.clamp(61, 512);
+        let mut slot = self.state.writer.lock().await;
+        let epoch = self.state.epoch.fetch_add(1, Ordering::SeqCst) + 1;
+        *slot = Some(Box::new(ExternalNotifySink { tx, limit: clamped }));
+        if !self.state.retired.load(Ordering::SeqCst) {
+            self.state.active.store(true, Ordering::SeqCst);
+        }
+        epoch
+    }
+
+    /// Detach only if the current epoch still matches `epoch`.
+    pub async fn detach_epoch(&self, epoch: u64) {
+        let mut slot = self.state.writer.lock().await;
+        if self.state.epoch.load(Ordering::SeqCst) == epoch {
+            self.state.active.store(false, Ordering::SeqCst);
+            self.state.epoch.fetch_add(1, Ordering::SeqCst);
+            *slot = None;
+        }
+    }
+
+    /// Deliver one inbound vault packet from the authenticated peer.
+    pub async fn ingress(&self, bytes: Vec<u8>) -> bool {
+        if !(22..=512).contains(&bytes.len()) {
+            return false;
+        }
+        self.state.ingress(Address::default(), bytes).await.is_ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

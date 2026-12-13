@@ -15,7 +15,9 @@ use std::{
 };
 
 use syauth_core::{Bond, BondStatus, BondStore, bond_key_from_pubkeys, peer_id_from_pubkey};
-use syauth_transport::{BOND_KEY_BYTES, DEFAULT_ADAPTER_NAME, FakePeripheral, Peripheral, PersistentPeripheral};
+use syauth_transport::{
+    BOND_KEY_BYTES, CompositePeripheral, DEFAULT_ADAPTER_NAME, FakePeripheral, Peripheral, PersistentPeripheral, WifiPeripheral,
+};
 use tokio::{
     signal::unix::{SignalKind, signal},
     sync::mpsc,
@@ -173,6 +175,9 @@ pub struct Config {
     /// random-nonce production entry point. Production always
     /// `None`.
     pub test_fixed_nonce: Option<[u8; syauth_core::NONCE_LEN]>,
+    /// Optional TCP/UDP bind address for the Wi-Fi transport.
+    /// Production defaults to `0.0.0.0:47291`; tests default to `None`.
+    pub wifi_listen: Option<std::net::SocketAddr>,
 }
 
 impl Config {
@@ -192,6 +197,7 @@ impl Config {
             peripheral_mode: PeripheralMode::Real,
             inject_responses: Vec::new(),
             test_fixed_nonce: None,
+            wifi_listen: None,
         }
     }
 }
@@ -229,15 +235,31 @@ pub async fn run(config: Config) -> Result<ShutdownReason, RunError> {
     );
 
     let adapter_lost = match config.peripheral_mode {
-        PeripheralMode::Real => Some(
-            syauth_transport::adapter_lifecycle::monitor(DEFAULT_ADAPTER_NAME.to_owned())
-                .await
-                .map_err(|error| RunError::AdapterMonitor(error.to_string()))?,
-        ),
+        PeripheralMode::Real => match syauth_transport::adapter_lifecycle::monitor(DEFAULT_ADAPTER_NAME.to_owned()).await {
+            Ok(monitor) => Some(monitor),
+            Err(error) if config.wifi_listen.is_some() => {
+                tracing::warn!(%error, "BlueZ adapter monitor unavailable; continuing with Wi-Fi enabled");
+                None
+            }
+            Err(error) => return Err(RunError::AdapterMonitor(error.to_string())),
+        },
         PeripheralMode::Fake => None,
     };
     let (orch_shutdown_tx, orch_shutdown_rx) = tokio::sync::oneshot::channel::<()>();
-    let (orch_task, reload_tx, orch_handle) = maybe_spawn_orchestrator(&config, orch_shutdown_rx).await;
+    let (orch_task, reload_tx, orch_handle) = tokio::select! {
+        biased;
+        _ = sigterm.recv() => {
+            drop(lock);
+            tracing::info!("syauth-presenced stopped cleanly during startup");
+            return Ok(ShutdownReason::Sigterm);
+        }
+        _ = sigint.recv() => {
+            drop(lock);
+            tracing::info!("syauth-presenced stopped cleanly during startup");
+            return Ok(ShutdownReason::Sigint);
+        }
+        res = maybe_spawn_orchestrator(&config, orch_shutdown_rx) => res,
+    };
 
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     let serve_config = ServeConfig {
@@ -366,18 +388,30 @@ async fn maybe_spawn_orchestrator(
         }
     });
     let mut vault_endpoint = None;
-    // Bring up the BlueZ peripheral + pair-event consumer EVEN WHEN
-    // no bond exists yet. This is the load-bearing change for the
-    // daemon-owned pair flow: a fresh-install daemon must be
-    // discoverable so a phone can complete its first pair, after
-    // which the consumer adds the bond and the orchestrator can
-    // spin up on the next reload.
+    let mut wifi_vault_endpoint = None;
+    // Bring up the BlueZ peripheral + Wi-Fi peripheral + pair-event consumer
+    // EVEN WHEN no bond exists yet.
     type PairEventRx = tokio::sync::mpsc::Receiver<([u8; 32], [u8; 32])>;
     let (peripheral, pair_events): (Arc<dyn Peripheral + Send + Sync>, Option<PairEventRx>) = match config.peripheral_mode {
         PeripheralMode::Real => {
+            let wifi = match config.wifi_listen {
+                Some(addr) => match WifiPeripheral::bind(addr, vault.as_ref().map(|v| v.peer_id.clone())).await {
+                    Ok(w) => {
+                        wifi_vault_endpoint = w.vault_endpoint();
+                        Some(w)
+                    }
+                    Err(err) => {
+                        tracing::warn!(%addr, error = %err, "wifi transport bind failed; continuing with Bluetooth only");
+                        None
+                    }
+                },
+                None => None,
+            };
+
             let mut last_error = None;
             let mut opened = None;
-            for attempt in 1..=ADAPTER_STARTUP_ATTEMPTS {
+            let max_attempts = if wifi.is_some() { 5 } else { ADAPTER_STARTUP_ATTEMPTS };
+            for attempt in 1..=max_attempts {
                 let opening = match vault.as_ref() {
                     Some(vault) => PersistentPeripheral::new_with_vault(DEFAULT_ADAPTER_NAME, vault.peer_id.clone(), vault.address()).await,
                     None => PersistentPeripheral::new(DEFAULT_ADAPTER_NAME).await,
@@ -389,22 +423,34 @@ async fn maybe_spawn_orchestrator(
                     }
                     Err(err) => {
                         last_error = Some(err);
-                        if attempt < ADAPTER_STARTUP_ATTEMPTS {
+                        if attempt < max_attempts {
                             tracing::warn!(attempt, "BlueZ adapter not ready; retrying");
                             tokio::time::sleep(ADAPTER_STARTUP_RETRY_DELAY).await;
                         }
                     }
                 }
             }
-            match opened {
-                Some((p, rx)) => {
+            match (opened, wifi) {
+                (Some((p, rx)), Some(w)) => {
+                    vault_endpoint = p.vault_endpoint().await;
+                    let ble: Arc<dyn Peripheral + Send + Sync> = p;
+                    (CompositePeripheral::new(Some(ble), Some(w)), Some(rx))
+                }
+                (Some((p, rx)), None) => {
                     vault_endpoint = p.vault_endpoint().await;
                     (p, Some(rx))
                 }
-                None => {
+                (None, Some(w)) => {
+                    tracing::warn!(
+                        error = ?last_error,
+                        "BlueZ adapter unavailable; running in Wi-Fi-only transport mode"
+                    );
+                    (CompositePeripheral::new(None, Some(w)), None)
+                }
+                (None, None) => {
                     let reason = last_error.map_or_else(
                         || "BlueZ adapter open failed".to_owned(),
-                        |err| format!("BlueZ adapter open failed after {ADAPTER_STARTUP_ATTEMPTS} attempts: {err}"),
+                        |err| format!("BlueZ adapter open failed after {max_attempts} attempts: {err}"),
                     );
                     warn_no_orchestrator(&reason);
                     return (None, None, None);
@@ -470,14 +516,20 @@ async fn maybe_spawn_orchestrator(
         tokio::spawn(pair_event_consumer(rx, bonds_path, keys_dir, reload_tx_for_pair));
     }
     let orchestrator_handle = Arc::clone(&orchestrator);
-    let running_vault = vault.zip(vault_endpoint).and_then(|(vault, endpoint)| match vault.start(endpoint) {
-        Ok(running) => {
-            tracing::info!("vault listener started");
-            Some(running)
+    let running_vault = vault.and_then(|vault| {
+        if vault_endpoint.is_none() && wifi_vault_endpoint.is_none() {
+            return None;
         }
-        Err(_) => {
-            tracing::error!("vault listener startup rejected; vault unlock disabled");
-            None
+        let ble_endpoint = vault_endpoint.unwrap_or_else(|| tokio::sync::watch::channel(None).1);
+        match vault.start(ble_endpoint, wifi_vault_endpoint) {
+            Ok(running) => {
+                tracing::info!("vault listener started");
+                Some(running)
+            }
+            Err(_) => {
+                tracing::error!("vault listener startup rejected; vault unlock disabled");
+                None
+            }
         }
     });
     let handle = tokio::spawn(async move {

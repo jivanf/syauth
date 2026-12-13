@@ -52,7 +52,7 @@ thiserror = "2"
 # Tokio runtime primitives. `sync` for `mpsc`, `time` for `tokio::time::sleep`
 # / `tokio::time::timeout`, plus `macros` / `rt` / `rt-multi-thread` so the
 # `#[tokio::test]` attribute compiles inside the mock's test module.
-tokio = { version = "1", features = ["sync", "macros", "time", "rt", "rt-multi-thread"] }
+tokio = { version = "1", features = ["sync", "macros", "time", "rt", "rt-multi-thread", "net", "io-util"] }
 
 # `BlueZBtPeer::connect` consumes async streams from bluer (Adapter
 # discovery, Characteristic notifications). `futures` provides the

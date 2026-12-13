@@ -34,11 +34,13 @@
 pub mod adapter_lifecycle;
 pub mod bluez;
 pub mod bluez_advertise;
+pub mod composite;
 pub mod error;
 pub mod mock;
 pub mod peripheral;
 pub mod vault_gatt;
 mod vault_registration;
+pub mod wifi;
 
 use std::time::Duration;
 
@@ -58,7 +60,9 @@ pub use mock::{
 };
 #[cfg(any(test, feature = "test-fake"))]
 pub use peripheral::FakePeripheral;
+pub use composite::CompositePeripheral;
 pub use peripheral::{BondKey, Peripheral, PeripheralError, PersistentPeripheral};
+pub use wifi::{DEFAULT_WIFI_LISTEN, DEFAULT_WIFI_PORT, WifiPeripheral};
 use syauth_core::Frame;
 
 /// A Bluetooth peer the PAM module can talk to.

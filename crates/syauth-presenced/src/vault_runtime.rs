@@ -44,7 +44,11 @@ impl RunningVault {
     }
 }
 impl PreparedVault {
-    pub fn start(self, endpoint: tokio::sync::watch::Receiver<Option<Arc<VaultGatt>>>) -> Result<RunningVault, EnrollmentError> {
+    pub fn start(
+        self,
+        endpoint: tokio::sync::watch::Receiver<Option<Arc<VaultGatt>>>,
+        wifi_endpoint: Option<Arc<VaultGatt>>,
+    ) -> Result<RunningVault, EnrollmentError> {
         let enrollment = TrustedEnrollment::new(
             self.metadata.uid,
             self.metadata.account,
@@ -58,7 +62,12 @@ impl PreparedVault {
             self.metadata.uid,
         )
         .map_err(|_| EnrollmentError)?;
-        let service = Arc::new(VaultService::new_following(enrollment, endpoint, self.tls));
+        let service = Arc::new(VaultService::new_following_with_wifi(
+            enrollment,
+            endpoint,
+            wifi_endpoint,
+            self.tls,
+        ));
         let serving = service.clone();
         let task = tokio::spawn(async move {
             if socket.serve(serving).await.is_err() {

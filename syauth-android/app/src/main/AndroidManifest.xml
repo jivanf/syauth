@@ -53,6 +53,11 @@
         android:name="android.permission.BLUETOOTH_CONNECT"
         tools:targetApi="31" />
 
+    <!-- Wi-Fi / LAN transport (dual-transport alongside BLE). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
     <!--
       S-012: required for `BootCompletedReceiver` to receive
       `Intent.ACTION_BOOT_COMPLETED`. Without this permission the OS

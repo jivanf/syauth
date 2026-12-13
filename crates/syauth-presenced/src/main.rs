@@ -70,6 +70,13 @@ struct Cli {
     /// `syauth_presenced=debug,info`).
     #[arg(long, value_name = "FILTER", default_value = DEFAULT_LOG_LEVEL)]
     log_level: String,
+    /// TCP/UDP bind address for the Wi-Fi transport (e.g. `0.0.0.0:47291`).
+    /// Set `--no-wifi` to disable Wi-Fi transport.
+    #[arg(long, value_name = "ADDR", default_value = syauth_transport::DEFAULT_WIFI_LISTEN)]
+    wifi_listen: String,
+    /// Disable the Wi-Fi transport and use Bluetooth only.
+    #[arg(long)]
+    no_wifi: bool,
     /// Pidfile path override (test-only). Defaults to
     /// `/run/syauth/presenced.pid`.
     #[arg(long, value_name = "PATH", hide = true)]
@@ -215,6 +222,19 @@ fn build_config(cli: &Cli) -> Result<Config> {
         }
         None => None,
     };
+    let wifi_listen = if cli.no_wifi || peripheral_mode == PeripheralMode::Fake {
+        None
+    } else {
+        let raw = std::env::var("SYAUTH_WIFI_LISTEN").unwrap_or_else(|_| cli.wifi_listen.clone());
+        if raw.eq_ignore_ascii_case("none") || raw.is_empty() {
+            None
+        } else {
+            let addr: std::net::SocketAddr = raw
+                .parse()
+                .with_context(|| format!("invalid --wifi-listen / SYAUTH_WIFI_LISTEN address: {raw}"))?;
+            Some(addr)
+        }
+    };
     Ok(Config {
         vault: cli
             .vault_enrollment
@@ -237,6 +257,7 @@ fn build_config(cli: &Cli) -> Result<Config> {
         peripheral_mode,
         inject_responses,
         test_fixed_nonce,
+        wifi_listen,
     })
 }
 

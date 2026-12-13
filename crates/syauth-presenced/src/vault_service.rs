@@ -18,6 +18,7 @@ pub const MAX_CONNECTIONS: usize = 8;
 pub struct VaultService {
     enrollment: TrustedEnrollment,
     endpoint: tokio::sync::watch::Receiver<Option<Arc<VaultGatt>>>,
+    wifi_endpoint: Option<Arc<VaultGatt>>,
     tls: Arc<rustls::ServerConfig>,
     revoked: tokio::sync::watch::Sender<bool>,
 }
@@ -59,9 +60,19 @@ impl VaultService {
         endpoint: tokio::sync::watch::Receiver<Option<Arc<VaultGatt>>>,
         tls: Arc<rustls::ServerConfig>,
     ) -> Self {
+        Self::new_following_with_wifi(enrollment, endpoint, None, tls)
+    }
+    /// Follow BLE replacement registrations while preferring a Wi-Fi vault endpoint when connected.
+    pub fn new_following_with_wifi(
+        enrollment: TrustedEnrollment,
+        endpoint: tokio::sync::watch::Receiver<Option<Arc<VaultGatt>>>,
+        wifi_endpoint: Option<Arc<VaultGatt>>,
+        tls: Arc<rustls::ServerConfig>,
+    ) -> Self {
         Self {
             enrollment,
             endpoint,
+            wifi_endpoint,
             tls,
             revoked: tokio::sync::watch::channel(false).0,
         }
@@ -99,6 +110,16 @@ impl VaultService {
         let reservation = tokio::select! { biased;
             _ = revoked.wait_for(|value| *value) => return None,
             result = async {
+                if let Some(wifi) = &self.wifi_endpoint {
+                    match wifi.begin().await {
+                        Ok(tx) => {
+                            tracing::info!("vault channel reserved over wifi");
+                            return Ok(tx);
+                        }
+                        Err(VaultGattError::Unavailable) => {}
+                        Err(err) => return Err(err),
+                    }
+                }
                 let endpoint = self.endpoint.borrow().clone().ok_or(VaultGattError::Unavailable)?;
                 endpoint.begin().await
             } => result,

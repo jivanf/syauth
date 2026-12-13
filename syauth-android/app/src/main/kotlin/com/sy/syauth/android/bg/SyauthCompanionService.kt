@@ -95,7 +95,7 @@ internal const val NOTIFICATION_TITLE: String = "syauth phone-as-key active"
  * Notification body. Short, plain text — no actionable affordances.
  */
 internal const val NOTIFICATION_BODY: String =
-    "Keeping the BLE link to your desktop alive."
+    "Keeping Wi-Fi and BLE links to your desktop alive."
 
 /**
  * Provider that yields the in-service notification icon. Production
@@ -206,27 +206,65 @@ public fun interface GattClientFactory {
  * the production call site having to fabricate one inline.
  */
 public class PersistentManagedClient(
-    private val client: PersistentGattClient,
+    private val client: PersistentGattClient?,
+    private val wifiClient: WifiTransportClient? = null,
+    private val wifiVaultFactory: () -> com.sy.syauth.android.vault.VaultCoordinator? = { null },
     private val vaultFactory: () -> com.sy.syauth.android.vault.VaultCoordinator? = { null },
 ) : ManagedClient {
     private var vault: com.sy.syauth.android.vault.VaultCoordinator? = null
+    private var wifiVault: com.sy.syauth.android.vault.VaultCoordinator? = null
+
     @Synchronized override fun start() {
-        try {
-            if (vault == null) {
-                vault = vaultFactory()
-                vault?.let { client.attachVaultListener(it) }
+        if (client != null) {
+            try {
+                if (vault == null) {
+                    vault = vaultFactory()
+                    vault?.let { client.attachVaultListener(it) }
+                }
+            } catch (_: Exception) {
+                runCatching { vault?.close() }
+                vault = null
+                Log.w(SYAUTH_BG_LOG_TAG, "BLE vault channel unavailable; PAM channel unchanged")
             }
-        } catch (_: Exception) {
-            runCatching { vault?.close() }
-            vault = null
-            Log.w(SYAUTH_BG_LOG_TAG, "Vault channel unavailable; PAM channel unchanged")
+            client.start()
         }
-        client.start()
+        if (wifiClient != null) {
+            try {
+                if (wifiVault == null) {
+                    wifiVault = wifiVaultFactory()
+                    wifiVault?.let { wifiClient.attachVaultListener(it) }
+                }
+            } catch (_: Exception) {
+                runCatching { wifiVault?.close() }
+                wifiVault = null
+                Log.w(SYAUTH_BG_LOG_TAG, "Wi-Fi vault channel unavailable; PAM channel unchanged")
+            }
+            wifiClient.start()
+        }
     }
 
     @Synchronized override fun stop() {
-        try { vault?.close() } finally { vault = null; client.stop() }
+        try { vault?.close() } finally { vault = null; client?.stop() }
+        try { wifiVault?.close() } finally { wifiVault = null; wifiClient?.stop() }
     }
+}
+
+internal fun dispatchPeerResponse(peerId: String, responseBytes: ByteArray, action: String): Boolean {
+    val wifiClient = WifiTransportClientRegistry.lookup(peerId)
+    if (wifiClient != null && wifiClient.isConnected()) {
+        val sent = runCatching { wifiClient.writeResponse(responseBytes) }
+            .onFailure { Log.w(SYAUTH_BG_LOG_TAG, "$action: wifi writeResponse failed peer=$peerId", it) }
+            .getOrDefault(false)
+        if (sent) return true
+    }
+    val gattClient = PersistentGattClientRegistry.lookup(peerId)
+    if (gattClient == null) {
+        Log.w(SYAUTH_BG_LOG_TAG, "$action: no active transport client for peer=$peerId")
+        return false
+    }
+    return runCatching { gattClient.writeResponse(responseBytes); true }
+        .onFailure { Log.w(SYAUTH_BG_LOG_TAG, "$action: gatt writeResponse failed peer=$peerId", it) }
+        .getOrDefault(false)
 }
 
 /**
@@ -363,33 +401,44 @@ public class SyauthCompanionService : Service() {
         val adapter = runCatching {
             getSystemService(BluetoothManager::class.java)?.adapter
         }.getOrNull()
-        if (adapter == null) {
-            Log.w(
-                SYAUTH_BG_LOG_TAG,
-                "ensureDefaultGattClientFactory: no BluetoothAdapter; clients will stay empty until MainActivity installs a factory",
-            )
-            return
-        }
         val appContext = applicationContext
         gattClientFactory = GattClientFactory { bond ->
-            val client = PersistentGattClient(
+            val onChallenge: (String, ByteArray) -> Unit = { peerId, frameBytes ->
+                val challengeBody = if (frameBytes.size > 16) {
+                    frameBytes.copyOfRange(0, frameBytes.size - 16)
+                } else {
+                    frameBytes
+                }
+                launchApprovalActivity(appContext, peerId, challengeBody)
+            }
+            val gattClient = adapter?.let {
+                PersistentGattClient(
+                    context = appContext,
+                    adapter = it,
+                    peerId = bond.peerId,
+                    deviceMac = bond.peerId,
+                    onChallenge = onChallenge,
+                ).also { c -> PersistentGattClientRegistry.put(bond.peerId, c) }
+            }
+            val wifiClient = WifiTransportClient(
                 context = appContext,
-                adapter = adapter,
                 peerId = bond.peerId,
-                deviceMac = bond.peerId,
-                onChallenge = { peerId, frameBytes ->
-                    val challengeBody = if (frameBytes.size > 16) {
-                        frameBytes.copyOfRange(0, frameBytes.size - 16)
-                    } else {
-                        frameBytes
+                bondKey = bond.bondKey.copyOf(),
+                onChallenge = onChallenge,
+            ).also { w -> WifiTransportClientRegistry.put(bond.peerId, w) }
+
+            PersistentManagedClient(
+                client = gattClient,
+                wifiClient = wifiClient,
+                wifiVaultFactory = {
+                    com.sy.syauth.android.vault.VaultRuntime.create(appContext, bond.peerId, wifiClient::writeVaultPackets)
+                },
+                vaultFactory = {
+                    gattClient?.let { c ->
+                        com.sy.syauth.android.vault.VaultRuntime.create(appContext, bond.peerId, c::writeVaultPackets)
                     }
-                    launchApprovalActivity(appContext, peerId, challengeBody)
                 },
             )
-            PersistentGattClientRegistry.put(bond.peerId, client)
-            PersistentManagedClient(client) {
-                com.sy.syauth.android.vault.VaultRuntime.create(appContext, bond.peerId, client::writeVaultPackets)
-            }
         }
         Log.i(
             SYAUTH_BG_LOG_TAG,
@@ -445,28 +494,12 @@ public class SyauthCompanionService : Service() {
         }
         if (ChallengeApprovalActivity.responseSink == null) {
             ChallengeApprovalActivity.responseSink = ResponseSink { peerId, responseBytes ->
-                val client = PersistentGattClientRegistry.lookup(peerId)
-                if (client == null) {
-                    Log.w(SYAUTH_BG_LOG_TAG, "approve: no persistent client for peer=$peerId")
-                } else {
-                    runCatching { client.writeResponse(responseBytes) }
-                        .onFailure {
-                            Log.w(SYAUTH_BG_LOG_TAG, "approve: writeResponse failed peer=$peerId", it)
-                        }
-                }
+                dispatchPeerResponse(peerId, responseBytes, "approve")
             }
         }
         if (ChallengeApprovalActivity.cancelSink == null) {
             ChallengeApprovalActivity.cancelSink = CancelSink { peerId, deniedFrameBytes ->
-                val client = PersistentGattClientRegistry.lookup(peerId)
-                if (client == null) {
-                    Log.w(SYAUTH_BG_LOG_TAG, "cancel: no persistent client for peer=$peerId")
-                } else {
-                    runCatching { client.writeResponse(deniedFrameBytes) }
-                        .onFailure {
-                            Log.w(SYAUTH_BG_LOG_TAG, "cancel: writeResponse failed peer=$peerId", it)
-                        }
-                }
+                dispatchPeerResponse(peerId, deniedFrameBytes, "cancel")
             }
         }
         Log.i(
